@@ -67,7 +67,7 @@ public sealed partial class GameServer
 
     private static bool GrowthSupply(long id) => InventoryExpansionTicket(id) ||
         CargoExpansionTicket(id) ||
-        PassItems.CargoStage(id)>0 || FatiguePotions.Handles(id) || id is 490007908 or 490007910;
+        PassItems.CargoStage(id)>0 || FatiguePotions.Handles(id) || CharStore.RestGuardMinutes(id)>0;
 
     // C422：客户端右键使用扩展券走的专用请求（2 字节），此前无处理、
     // unknown opcode 无回覆，活动给的物品栏扩展券因此不能用；商城购买
@@ -134,7 +134,7 @@ public sealed partial class GameServer
 
     private static bool SupplyAllowed(GameSession s,long item) =>
         (item is <490007908 or >490007911 || s.Perks.HasRoom) &&
-        (s.Phase=="Town" || (s.Phase=="Dungeon" && item is 490007908 or 490007910));
+        (s.Phase=="Town" || (s.Phase=="Dungeon" && CharStore.RestGuardMinutes(item)>0));
 
     private async Task<bool> HandleGrowthItemActionAsync(Stream stream,GameSession s,byte[] body)
     {
@@ -225,7 +225,7 @@ public sealed partial class GameServer
         }
         else if(FatiguePotions.Handles(source))
             await SendAsync(stream,s,0,36,FatiguePacketFor(s),"growth-fatigue36");
-        else if(source is 490007908 or 490007910)
+        else if(CharStore.RestGuardMinutes(source)>0)
         {
             RestFor(s,row).Reset(0,false);
             await SendAsync(stream,s,0,4,new byte[]{100},"pcroom-stamina4");

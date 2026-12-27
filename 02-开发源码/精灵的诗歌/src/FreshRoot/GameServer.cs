@@ -1063,6 +1063,7 @@ public sealed partial class GameServer
 	{
 		if (!CurrentPlayer(s)) { _log.Write("DIAG ticket507-unauth"); return; }
 		if (body.Length != 19) { _log.Write($"DIAG ticket507-badbody len={body.Length}"); return; }
+        if (await RefuseWardrobeActionAsync(stream,s,body)) return;
         if (await UseDestinyImageAsync(stream,s,body)) return;
         if (await HandleCloneAvatarFormAsync(stream,s,body)) return;
         if (await HandleHopeActionAsync(stream,s,body)) return;

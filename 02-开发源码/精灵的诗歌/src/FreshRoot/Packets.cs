@@ -12093,6 +12093,7 @@ public static partial class Packets
         var special=SpecialDungeons.Find(dungeonId);if(special!=null)return special.Rooms.OrderBy(r=>r.Id==special.First?0:1).Select(r=>r.Id).ToArray();
 		return dungeonId switch
 		{
+            WeddingCN.Dungeon => [WeddingCN.Room],
             CareerPreview.Dungeon => [CareerPreview.Room],
             // CN Poongjin training room: original maze has one cell at (0,0).
             5000u => new uint[] { 36250u },

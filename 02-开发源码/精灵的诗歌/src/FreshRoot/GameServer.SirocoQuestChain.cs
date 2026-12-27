@@ -191,6 +191,9 @@ public sealed partial class GameServer {
     _log.Write($"DIAG chain-move45-rejected quest={layout.Quest} dungeon={s.DungeonId} map={s.MapId} to={x},{y}");
     await SendAsync(stream,s,1,45,Packets.Fail(4),"chain-move-denied45");return true;
   }
+  if(EmpireArenaCN.Dungeon(s.DungeonId) && s.EmpireFight?.CanMove(s,target)!=true){
+    await SendAsync(stream,s,1,45,Packets.Fail(20),"dtt-room-denied45");return true;
+  }
   if(s.DungeonId==GatheringRun.Dungeon && s.Gathering?.CanMove(s,target)!=true){
     await SendAsync(stream,s,1,45,Packets.Fail(20),"gathering-room-denied45");return true;
   }
@@ -278,7 +281,7 @@ public sealed partial class GameServer {
     layout.Quest==0 && transition==0 && s.DungeonId is (100000180u or 100000181u)
       ? await AssembleKnightVisitorAsync(s,target.Id,killed,()=>Packets.StartMap(target.Id,523124044u,killed))
       : Packets.StartMap(target.Id,523124044u,killed);
-  if(layout.Dungeon==GatheringRun.Dungeon || layout.Quest!=0 || DarkDimensionCN.Selectable(layout.Dungeon) || StormLane.Is(layout.Dungeon) || PalaceAndMines.Is(layout.Dungeon)){packet[0]=target.X;packet[1]=target.Y;}
+  if(EmpireArenaCN.Dungeon(layout.Dungeon) || layout.Dungeon==GatheringRun.Dungeon || layout.Quest!=0 || DarkDimensionCN.Selectable(layout.Dungeon) || StormLane.Is(layout.Dungeon) || PalaceAndMines.Is(layout.Dungeon)){packet[0]=target.X;packet[1]=target.Y;}
   packet[2]=transition;
   await SendAsync(stream,s,1,45,new byte[]{1},"siroco-chain-move45");await SendAsync(stream,s,0,29,RoomVisitPacket(s,packet),"siroco-chain-map29");return true;
  }

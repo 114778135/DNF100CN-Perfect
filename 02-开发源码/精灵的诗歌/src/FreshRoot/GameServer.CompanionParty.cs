@@ -91,14 +91,14 @@ public sealed partial class GameServer
         s.IsLoopback && CurrentPlayer(s) && !_store.PostgresUp && _online.Count==1 &&
         s.PartyId==0 && s.SpecialRunKind==0 && s.SpecialRunPartyId==0 && s.SpecialRunMembers==0 &&
         s.Anton==null && !s.RaidWaiting && s.LoadedEliteParty==null &&
-        s.SoulTournament==null &&
+        s.EmpireFight==null && s.EmpireReady==null && s.SoulTournament==null &&
         s.MiangRun==null && s.SiroccoChallenge==null && s.Expedition==null;
 
     // 调用者已验证 MOD 开关、当前角色和命令锁。返回城镇时旧图号可在界面回执之后才清。
     private bool CanEditCompanions(GameSession s) =>
         s.Phase=="Town" && s.Stream!=null && !s.Closing && !s.ExitHandled &&
         s.CompanionVisit==null && CompanionSolo(s) && !IsAnyRaidChannel(s) &&
-        !ExpeditionChannel(s) && !NeoChannel(s);
+        !EmpireArenaChannel(s) && !ExpeditionChannel(s) && !NeoChannel(s);
 
     private bool NativeCompanionMap(GameSession s) =>
         EliteChannelGroup(s)==1 && EliteParty.GroupOf(s.DungeonId)==1 &&
@@ -118,7 +118,7 @@ public sealed partial class GameServer
             s.Phase!="DungeonSelect" || s.DungeonId==0 || s.DungeonEnteredAt==default ||
             s.Selected is not {} owner || owner.Id is <=0 or >ushort.MaxValue ||
             !CompanionSolo(s) || s.Stream==null || s.Closing || s.ExitHandled ||
-            !ModCatalog.CollectionEnabled || IsAnyRaidChannel(s) ||
+            !ModCatalog.CollectionEnabled || IsAnyRaidChannel(s) || EmpireArenaChannel(s) ||
             ExpeditionChannel(s) || NeoChannel(s)) return;
         try
         {
@@ -159,7 +159,7 @@ public sealed partial class GameServer
             !CompanionSolo(s) || !ModCatalog.CollectionEnabled || s.Selected is not {} owner ||
             owner.Id is <=0 or >ushort.MaxValue || s.DungeonEnteredAt==default || s.MapId==0 ||
             s.DungeonId==0 || s.SettlementStarted || s.SettlementPublished || s.PlayerDead ||
-            IsAnyRaidChannel(s) || ExpeditionChannel(s) || NeoChannel(s) ||
+            IsAnyRaidChannel(s) || EmpireArenaChannel(s) || ExpeditionChannel(s) || NeoChannel(s) ||
             (nativeElite ? !NativeCompanionMap(s) : EliteParty.GroupOf(s.DungeonId)!=0 || EliteChannelGroup(s)!=0))
             return null;
         var team=trip.Team;

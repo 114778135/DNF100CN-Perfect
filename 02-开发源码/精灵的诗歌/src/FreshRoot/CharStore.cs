@@ -350,6 +350,7 @@ public sealed partial class CharStore
         {
             [row.AccountId] = RetainedAdventureContribution(row)
         };
+        if (!StageWeddingRemoval(next,row)) return false;
         DropGuildLedger(next,row.Id);
         DropCharacterOptions(next,row);
         next.Characters.RemoveAt(index);

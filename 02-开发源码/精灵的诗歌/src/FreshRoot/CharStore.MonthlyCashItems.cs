@@ -19,6 +19,26 @@ public sealed partial class CharStore
         490710134=>106043, 490706390=>106044, 490710136=>106045,
         490710138=>106047, 490710139=>106048, _=>0
     };
+
+    // Basket form of CommitMonthlyCashBag: reserve the account's monthly
+    // purchase inside an existing CommitService transaction.
+    private static DevilService? ReserveMonthlyCashBag(DevilService current,CashShopCatalog.Offer offer,
+        int quantity,long now)
+    {
+        uint product=MonthlyCashProduct(offer.Item);
+        if (product==0 || quantity!=1 || offer.Count!=1 ||
+            !CashShopCatalog.TryGet(product,out var catalog) || offer!=catalog ||
+            product>=106045 && !GiftCatalog.Contains(offer.Item)) return null;
+        var at=DateTimeOffset.FromUnixTimeSeconds(now);
+        var month=CashShopMonth(at);
+        if (month!=CashShopMonth(DateTimeOffset.UtcNow)) return null;
+        var purchases=current.MonthlyCashPurchases is { } old
+            ? new Dictionary<long,string>(old) : new Dictionary<long,string>();
+        if (purchases.TryGetValue(product,out var prior) &&
+            string.CompareOrdinal(prior,month)>=0) return null;
+        purchases[product]=month;
+        return current with {MonthlyCashPurchases=purchases};
+    }
     private CharRow? CommitMonthlyCashBag(CharRow row,CashShopCatalog.Offer offer,
         int quantity,long now,string paid)
     {

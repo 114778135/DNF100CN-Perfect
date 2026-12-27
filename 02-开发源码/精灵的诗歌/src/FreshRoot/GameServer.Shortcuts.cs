@@ -247,7 +247,7 @@ public sealed partial class GameServer
     private ClearTarget[] RoomTargets(GameSession s)
     {
         if (s.Altar != null || s.SoulTournament != null || s.DungeonId is CareerPreview.Dungeon or
-            GatheringRun.Dungeon or DestinyCN.Dungeon || EnlightenmentScene.IsCurrent(s) ||
+            GatheringRun.Dungeon or DestinyCN.Dungeon || EmpireArenaCN.Dungeon(s.DungeonId) || EnlightenmentScene.IsCurrent(s) ||
             s.DungeonId == SirocoStory.Dungeon && s.MapId == SirocoStory.Map) return [];
         if (s.DungeonId == 7115)
             return Enumerable.Range(402, 19).Where(a => SwordTutorialEnemy(s.Room,(uint)a) && !DefeatedHere(s,(uint)a))

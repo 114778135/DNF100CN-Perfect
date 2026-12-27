@@ -19,7 +19,7 @@ public sealed partial class GameServer
 
     private bool PendingClearOnExit(GameSession s) =>
         s.SettlementStarted && !s.SettlementPublished &&
-        (s.Gathering?.Won(s)==true || s.ForestRun != null || s.GrowthRun != null || s.AccelerationRun != null || s.MiangRun != null ||
+        (WeddingVoyageWon(s) || s.EmpireFight?.Won(s)==true || s.Gathering?.Won(s)==true || s.ForestRun != null || s.GrowthRun != null || s.AccelerationRun != null || s.MiangRun != null ||
          RubyFloor03.Find(s)?.Won(s)==true ||
          s.Grief?.Won(s)==true ||
          s.Abaddon?.Won(s)==true ||

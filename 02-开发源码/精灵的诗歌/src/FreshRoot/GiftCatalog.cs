@@ -257,11 +257,16 @@ public static partial class GiftCatalog
         {
             if(body.Length<6 || BitConverter.ToUInt32(body,2)!=1)throw new InvalidDataException("Gift opens must be one complete transaction");
             if(type.StartsWith("`[booster selection]`"))
+            {
                 ReadSelection(text,body,rewards,source.ItemId);
+                if(source.ItemId is >=10304540 and <=10304544)
+                    CharStore.CheckArenaDrawingBox(row,slot,source.ItemId,rewards.Single().Item);
+            }
             else if(type.StartsWith("`[booster]`") || type.StartsWith("`[booster random]`"))
             {
                 if(body.Length!=6 && !(body.Length==8 && body[6]==0 && body[7]==0))throw new InvalidDataException("Random gift must not contain client-chosen rewards");
                 if(runeBox!=null)runeBox.Draw(row,rewards);
+                else if(source.ItemId==10002631)ReadWeddingGift(row,text,rewards);
                 else ReadRandom(text,rewards);
                 // All 20 CN first-clear descriptions explicitly promise one 490025699.
                 // Only the item goes to the bag. Research is earned on actual use.
@@ -553,6 +558,24 @@ public static partial class GiftCatalog
                     Definitions.Value.TryGetValue(values[i],out var child) &&
                     Section(child,"stackable type").StartsWith("`[booster selection]`",StringComparison.Ordinal))
                     actual="stackable";
+                // The arena lists its recipe STKs under [equipment]. Do not
+                // create an equipment instance carrying the paper's ID.
+                if(source is >=10304540 and <=10304544)
+                {
+                    if(kind!="equipment" || values[i+1]!=1 ||
+                       EmpireArenaRecipes.Find(values[i]) is not {} plan ||
+                       plan.Box!=source || plan.Choice!=products.Count || Kinds.Value.ContainsKey(values[i]))
+                        throw new InvalidDataException("设计图与所选套装或部位不符，礼盒已保留。");
+                    actual="stackable";
+                }
+                // Shop 260: these five STKs are upgradable legacy jars even
+                // though the selection category declares [equipment].
+                if(source==490009969)
+                {
+                    if(kind!="equipment" || values[i+1]!=1 || values[i] is <490009888 or >490009892 ||
+                       !LegacyJars.Handles(values[i])) throw new InvalidDataException("帝国竞技场袖珍罐与原表不符。");
+                    actual="stackable";
+                }
                 // Dorothy's earring and weapon bead boxes list consumables
                 // under [equipment]. The five referenced STKs are enchant waste.
                 if(kind=="equipment" && values[i+1]==1 &&

@@ -70,6 +70,11 @@ public sealed partial class CharStore
         if (AvatarCraftCatalog.Tool(item) != null) return null;
         // C25 consumes a drawing and three fragments. Crystals pay only for the drawing.
         if (item is >=10092904 and <=10092912) return null;
+        // 10093788: the nested pack and its 25 drawings are never ordinary potions.
+        if (item is >=10014885 and <=10014910) return null;
+        // Arena design papers require a base piece and multiple raw materials.
+        // A bare use must not discard a paper without a C25 crafting transaction.
+        if (item is >=10304545 and <=10304569 || ArenaWeavingCN.Find(item)!=null) return null;
         if (MonthlyCashItem(item) || PurgatoryOptions.Blessing(item)) return null;
         // A selection click must not consume a tool, pet orb ticket or weekly reward.
         if (MondayCashItem(item) || item==490710881) return null;
@@ -101,6 +106,7 @@ public sealed partial class CharStore
             item is 10317421 or 490705521) return null;
         if (RuneBook.Box(item)!=null || RuneGifts.Box(item)!=null || RepairTool(item) || item==KingContractBox || PremiumContracts.Rules.ContainsKey(item) || item is 2749134 or 2749505 or 2682205 or 2682206 or >=2681929 and <=2681934 or 2681927 or 2682006 or 10007846 ||
             NeedsRaidAction(item) || RegularPotions.RequiresSeparateAction(item) || CompletionTickets.Protect(item) ||
+            WeddingJarCN.IsJar(item) || // Only the C27 wedding jar transaction can spend this item.
             ReinforcementTickets.Protect(item) || LegacyJars.Handles(item) || LegacyJars.IsBead(item) ||
             NeoDimensionCN.Jar(item) || NeoDimensionCN.Tickets.ContainsKey(item) ||
             ExpertJobs.CraftBeads.Contains(item) || FatiguePotions.Handles(item) || item is 10320043 or 10325843) return null;

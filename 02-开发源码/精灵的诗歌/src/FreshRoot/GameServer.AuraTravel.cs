@@ -45,6 +45,17 @@ public sealed partial class GameServer
                 "当前目的地不可用，请重新选择。");
             return;
         }
+        if(EmpireArenaAreaDenial(s,town,area) is { } empireDenial)
+        {
+            await Deny(empireDenial);
+            return;
+        }
+        // The dedicated tag hall does not accept aura transfers, even on Type 39.
+        if(town==48 && area==0)
+        {
+            await Deny("帝国竞技场大厅不支持光环传送。");
+            return;
+        }
         s.Town=town;s.Area=area;s.X=x;s.Y=y;s.Dir=body[17];
         RememberPublicTown(s);
         await SendAsync(stream,s,1,462,Packets.Ack(),"aura-travel462");

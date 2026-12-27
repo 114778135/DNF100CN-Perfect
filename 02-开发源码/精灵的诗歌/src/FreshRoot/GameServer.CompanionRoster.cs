@@ -41,6 +41,8 @@ public sealed partial class GameServer
         if (!ReferenceEquals(s.CompanionGroup,group) || !OwnsCompanionRoster(s,group) ||
             !CurrentPlayer(s) || s.Stream is not {} stream || s.Closing || s.ExitHandled ||
             !ModCatalog.CollectionEnabled) return;
+        // N11 must precede N9: N9 caches the peer identity installed by N11.
+        await PublishCompanionPeersAsync(stream,s,group);
         await SendAsync(stream,s,0,9,CompanionNativeInfo(s,group,false),"companion-party9");
         await SendAsync(stream,s,0,26,PartyUdp.BuildHost26(0),"companion-host26");
         s.CompanionRosterNumber=group.PartyNumber;

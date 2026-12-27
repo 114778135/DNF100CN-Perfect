@@ -2,9 +2,12 @@
 #nullable enable
 using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
+using System.IO;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace FreshRoot;
 
@@ -30,6 +33,85 @@ public sealed partial class GameServer
         var notice=_companionDiscovery.GetValue(group,static _=>new CompanionDiscovery());
         if (Interlocked.Exchange(ref notice.Observed,1)==0)
             _log.Write($"DIAG companion-discovery peer={s.Peer} party={group.PartyNumber} slots={group.Numbers.Length}");
+        return true;
+    }
+
+    // Cloud players are remote: the shortcut pipe that locally registers AI
+    // members does not exist on Linux, so the party HUD stays at 连接中.
+    // Give each AI member a synthetic relay identity through N11 (sent before
+    // N9, which caches actor+44 as the peer destination) and answer the
+    // owner's relay traffic as those peers.
+    private const uint CompanionPeerBase = 0x7E000000u;
+    private static uint CompanionPeerIdentity(int number) => CompanionPeerBase | (uint)(ushort)number;
+    private int _companionRelayLogged;
+
+    private async Task PublishCompanionPeersAsync(Stream stream,GameSession s,CompanionFormation group)
+    {
+        if (s.Peer<=0 || group.Numbers.Length is <1 or >3) return;
+        var ep=s.UdpEndpoint;
+        if (ep==null || ep.PortWord==0)
+            ep=new PartyUdp.UdpEndpoint(5,0,0,280,512);
+        var peers=new List<(ushort,PartyUdp.UdpEndpoint,uint,byte)>();
+        foreach (int id in group.Numbers)
+        {
+            if (id is <=0 or >=ushort.MaxValue) return;
+            peers.Add(((ushort)id,ep,CompanionPeerIdentity(id),PartyUdp.DefaultStamina));
+        }
+        NoteRelayWindow(s);
+        await SendAsync(stream,s,0,11,PartyUdp.BuildPeers11(peers),
+            $"companion-peers11 owner={group.Owner} peers=[{string.Join(",",group.Numbers)}]");
+    }
+
+    private async Task<bool> TryAnswerCompanionRelayAsync(GameSession owner,RelayConnection link,byte[] frame,uint target,CancellationToken ct)
+    {
+        if (owner.PartyId!=0 || owner.Selected==null || owner.CompanionGroup is not {} group ||
+            !OwnsCompanionRoster(owner,group) || !ModCatalog.CollectionEnabled) return false;
+        var slots=new List<int>();
+        if (target==0)
+        {
+            if (!ObserveCompanionDiscovery(owner,CaptureRelayActor(owner),frame)) return false;
+            for (int i=0;i<group.Numbers.Length;i++) slots.Add(i);
+        }
+        else
+        {
+            int found=-1;
+            for (int i=0;i<group.Numbers.Length;i++)
+                if (CompanionPeerIdentity(group.Numbers[i])==target) found=i;
+            if (found<0) return false;
+            slots.Add(found);
+        }
+        uint me=(uint)owner.Peer;
+        bool bootstrap=frame.Length==34 && frame[12]==0 && frame[13]==2 &&
+            BinaryPrimitives.ReadUInt16LittleEndian(frame.AsSpan(18))==12;
+        if (Interlocked.Increment(ref _companionRelayLogged)<=60)
+            _log.Write($"DIAG companion-relay peer={me} target={target} bytes={frame.Length} bootstrap={(bootstrap?1:0)} payload={Convert.ToHexString(frame.AsSpan(13,Math.Min(48,frame.Length-13)))}");
+        var replies=new List<byte[]>();
+        foreach (int i in slots)
+        {
+            uint peer=CompanionPeerIdentity(group.Numbers[i]);
+            byte slot=(byte)(i+1);
+            if (bootstrap)
+            {
+                var reply=(byte[])frame.Clone();
+                BinaryPrimitives.WriteUInt32LittleEndian(reply.AsSpan(4),peer);
+                BinaryPrimitives.WriteUInt32LittleEndian(reply.AsSpan(8),me);
+                reply[20]=slot;
+                replies.Add(reply);
+            }
+        }
+        if (replies.Count==0) return true;
+        await link.WriteGate.WaitAsync(ct);
+        try
+        {
+            using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(3));
+            var stream=link.Client.GetStream();
+            foreach (var reply in replies)
+                await stream.WriteAsync(reply,timeout.Token);
+        }
+        finally { link.WriteGate.Release(); }
+        if (_companionRelayLogged<=60)
+            _log.Write($"DIAG companion-relay-reply peer={me} replies={replies.Count} bootstrap={(bootstrap?1:0)}");
         return true;
     }
 

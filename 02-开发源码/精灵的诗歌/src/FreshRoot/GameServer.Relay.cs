@@ -153,6 +153,10 @@ public sealed partial class GameServer
                             _log.Write($"DIAG relay-rejected-header peer={identity} bytes={frame.Length} header13={Convert.ToHexString(frame.AsSpan(0,13))}");
                         throw new InvalidDataException("relay data header rejected");
                     }
+#if CN100_SHORTCUTS
+                    if (connection != null && owner.PartyId==0 &&
+                        await TryAnswerCompanionRelayAsync(owner,connection,frame,target,ct)) continue;
+#endif
                     RelayConnection[] destinations;
                     bool discovery = target == 0;
                     if (discovery)

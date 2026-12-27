@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DNF100CN-Perfect 更新紀錄</title>
+<style>
+  body { font-family: "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif; max-width: 960px; margin: 0 auto; padding: 24px 16px; line-height: 1.7; color: #222; background: #fff; }
+  h1 { font-size: 1.6em; border-bottom: 2px solid #444; padding-bottom: 8px; }
+  h2 { font-size: 1.2em; margin-top: 28px; color: #1a4d8f; border-left: 4px solid #1a4d8f; padding-left: 8px; }
+  ul { padding-left: 1.4em; }
+  li { margin: 4px 0; }
+  code { background: #f0f0f0; padding: 1px 5px; border-radius: 3px; font-size: 0.9em; }
+  .note { color: #555; font-size: 0.95em; }
+</style>
+</head>
+<body>
+<h1>DNF100CN-Perfect 更新紀錄</h1>
+<p class="note">依日期（台灣時間）由新到舊排列，每項後方附上短 commit 雜湊。以後有更新時，請加在下方標記之後。</p>
+
+<!-- CHANGELOG:NEW -->
+  <h2>2026-12-27</h2>
+  <ul>
+    <li><code>87664a0</code> 登入器：寫入 LOG 前先清除先前的登入器與插件 LOG，避免 LOG 一直累積</li>
+    <li><code>c772931</code> AI 假人：停止偽造中繼回覆，改由 ObserveCompanionDiscovery 處理探索</li>
+    <li><code>383a9dd</code> AI 假人：不再送出合成的 N11 隊友資料</li>
+    <li><code>5bbef25、4ca183f</code> AI 假人：曾嘗試在副本戰鬥資源不可用時保留假人隊伍，隨後回退此變更</li>
+    <li><code>7b99794</code> AI 假人：探索改由假人槽位以 subtype 1 回應</li>
+    <li><code>d96ff90</code> AI 假人：回應中繼探索，讓隊伍介面離開「連接中」狀態</li>
+    <li><code>6ba1739</code> AI 假人：修復 ai／隊友聊天指令逾時（避免重入等待），回覆改在普通聊天顯示</li>
+    <li><code>2ee6de6</code> 1.2 整合：加入其餘 1.2 模組（帝國競技場、婚禮、BattleData100、CashBasket）</li>
+    <li><code>e81b38f</code> 1.2 整合：加入 1.2 新職業（ATInfighter／ATParamedic）與 AI 假人（Companion）</li>
+    <li><code>df13230</code> 修復賽麗亞房間活動 NPC 重疊，並整合其餘 1.2 伺服器修復</li>
+  </ul>
+
+  <h2>2026-12-26</h2>
+  <ul>
+    <li><code>671fe5c</code> 1.2 整合：加入其餘 6 項不改 PVF 的 1.2 伺服器修復</li>
+    <li><code>9216706</code> 1.2 整合：移植 13 項純 C# 修復（不動 PVF／客戶端）</li>
+    <li><code>864ded4</code> 亡者峽谷：移植修復，悲嘆改發 1255 結算頁、修正祭壇開門與 209 獎勵黑幕、冥靈綁定名單與逾時過層</li>
+    <li><code>e9cae7c</code> 登入器：以明文版 DNF100-Launcher 取代舊的 DNF100-Launcher 與 DNF100-Launcher-IME</li>
+    <li><code>0473978</code> 公會小組：修復 Mode0 ID、只剩會長時離開小組，以及隱私位元</li>
+    <li><code>846ba13</code> 文件：新增 1.2 源碼可移植審計</li>
+    <li><code>bf77dc4</code> 文件：新增亡者峽谷兩塔結算整理</li>
+    <li><code>8488a8c、9235c17</code> 公會小組：創建按鈕仍為灰色，改為點小組頁時重送狀態以重算按鈕</li>
+    <li><code>321fd27、c0ad2e1</code> 公會：移植紅包發送與搶奪紀錄，小組狀態包序與權限對齊</li>
+    <li><code>44ac9c0</code> 故事簿：下發已完成章節，同步簿內顯示（帳號共用）</li>
+    <li><code>0ddf9a4、bc375bc、d4c8e30、40f6bf3、315923b</code> 效能：副本日誌改為記憶體緩衝，於 Boss 結算、回城、斷線或達上限時落檔；修正切房被誤判為回城</li>
+    <li><code>28241a7</code> 文件：新增效能與日誌說明</li>
+    <li><code>306752d、22d96c2</code> 公會選單：好友名單與上下線、玩家郵件、黑名單；GM 工作台可調整成員等級</li>
+    <li><code>03bc1ff</code> 公會：會長權限補上調整成員等級選單，任命通知改用 N127</li>
+    <li><code>394c683</code> 文件：新增便利優化總整理</li>
+    <li><code>cb1816a</code> 播報：公會紅包失敗不再彈出提示；上線喇叭播報加入 GM 工作台開關與模板</li>
+    <li><code>ab0bb2e</code> 活動商店：下發全部帳號材料，世界樹果實不再顯示 0</li>
+    <li><code>34dfbc9</code> 聊天：公會聊天改顯示在公會頁，並修正聊天勾選鎖定</li>
+    <li><code>f1b8af4、2eef27d</code> 世界樹：修復商店持有材料顯示為 0</li>
+    <li><code>4e33076、5f2691d</code> 連發：新增 DnfRapid 連發插件，並加入遊戲內設定窗口</li>
+    <li><code>e916363</code> 文件：新增交接說明 20261226</li>
+    <li><code>4a481b9</code> 冒險團膠囊：領取放寬至 1–99 級，修正進度尾長與充滿提示</li>
+    <li><code>58c49aa</code> 拍賣行：開啟普通拍賣與金幣寄售（上架、競價、購買、取消、結算）</li>
+    <li><code>775a4d3</code> 史詩圖鑑：補上目錄與禮盒校驗自測</li>
+    <li><code>dbcd10e</code> 團本多人：移小隊、轉團長、踢人退團、跨小隊同步看板、斷線保留歸隊、申請與搜尋</li>
+    <li><code>1019da4</code> 倉庫堆疊：存入時併入既有疊，進城合併背包與倉庫中同 ID 的分開疊</li>
+    <li><code>c59930e、ff6bd96、399fce3、e48660b</code> 公會小組：移植小組功能，修正編譯問題與創建按鈕變灰</li>
+    <li><code>0483b6e</code> 公會：紅包尚未實裝，關閉入口以免誤點</li>
+    <li><code>4f668cd</code> 公會：修復排名、慶典、右鍵交易與查看個人資訊閃退；實裝玩家交易</li>
+    <li><code>3a271d0、bf2010a</code> 公會大廳：設施升級與契約續約可正常回應</li>
+    <li><code>740943e</code> 公會左欄：成員行改用正確大區綁定，並對齊下發序列</li>
+    <li><code>78ff066</code> NPC 位置：調整賽麗亞房活動 NPC，避免重疊</li>
+    <li><code>4bf4bd6</code> GM 工作台：移植拾取播報（總開關、品級、模板、測試播報）</li>
+    <li><code>964ef1b</code> 公會：對齊公會資訊版式、公會標籤與任命職位</li>
+    <li><code>3e3a6f3</code> 決鬥場：開放自由決鬥玩家房間，修復建房閃退</li>
+    <li><code>41dc8b8</code> 組隊／公會：隊員先回城時自動離隊，不影響仍在副本內的隊友；公會頁面可組隊邀請</li>
+    <li><code>edf6005、cddc118、b2bf101、e8dca61、0116d32、8b0cc36、b696328</code> 登入器：啟動方式多次調整（直接啟動遊戲或經橋接啟動），最後將原始版與輸入法修復版分開並存</li>
+    <li><code>074da06</code> 移植輸入法插件，並處理公會左欄成員行大區綁定</li>
+    <li><code>8e8d2c2</code> 移植：組隊時被動物件材料各一份，以及經典深淵第一批標記</li>
+  </ul>
+
+  <h2>2026-12-25</h2>
+  <ul>
+    <li><code>11fe6fe</code> 租賃套裝到期改顯示剩餘秒；成長膠囊放寬至 50–99 級並加城鎮指令；活動升級券走專用路徑</li>
+    <li><code>9f02083</code> 組隊：Boss 死亡後自動清掉殘存小怪並結算</li>
+    <li><code>b2ab4fd</code> 修復冒險團成長膠囊累積顯示 0%、領取按鈕變灰</li>
+    <li><code>771a282</code> 組隊：對照補齊成員變更、邀請、黑名單與中繼重連邏輯</li>
+    <li><code>55727cc</code> 修復網吧／優享租賃裝備不能穿、契約物品不能用，以及等級券被拒時不說明原因</li>
+    <li><code>31c78d2</code> 組隊：修復三人組隊過不了門，改由隊長過門帶全隊</li>
+    <li><code>d4b3708</code> 組隊：結算後隊長回城時，已通關隊員一起回城</li>
+    <li><code>72c3f91</code> 組隊：過圖改為全員到門前一起過</li>
+    <li><code>b9f01b5</code> 組隊：修復過房黑畫面</li>
+    <li><code>0b8ea4b</code> 組隊：修復進圖黑畫面</li>
+    <li><code>ad43e92</code> 修復土罐筆記本批量開盒與黃金成長膠囊</li>
+    <li><code>d9b9904</code> 組隊：新增普通組隊由隊長帶隊進入同一副本</li>
+    <li><code>7ba343d</code> 組隊：修復中繼連不上</li>
+    <li><code>6afbbec</code> 便利：自動入包改為史詩、傳說、神話留在地面，保留閃光</li>
+    <li><code>a626c1f、dcbfd33</code> GM 工作台：裝備可調整增幅屬性與數值，並可一鍵 +15</li>
+    <li><code>6563164</code> 便利：靈魂倉庫與晶體倉庫改為帳號共用</li>
+    <li><code>18524a3</code> 修復帳號倉庫存不進部分紫材料、印章與金錢；補上金幣存取</li>
+    <li><code>2cd7eff</code> 便利：回城自動免費修理全部裝備；GM 裝備頁增加名稱、品級與全部 100% 品級</li>
+    <li><code>49302bd</code> 修復成長加速每日智慧的引導面板不更新</li>
+    <li><code>eb68936</code> 文件：新增便利功能說明</li>
+    <li><code>248885f、6a06aff</code> 便利：掉落自動入包，並補上紫材料與卡片</li>
+    <li><code>8f10c93</code> 優化：改善接任務與完成任務卡頓（任務投影、遠端連線、日誌與存檔）</li>
+    <li><code>e72c48c、86cd9a6、ccd0569、9f16bbc、b009eef、69d4bd7、cb02935、86968ce、402f657、11af5ed、06926be</code> 公會左欄：多次修正、診斷與回退佔位文字問題，最後回到不閃退的版本並保留左欄佔位</li>
+    <li><code>45be2a9</code> 修復 GM 工作台卡在載入中</li>
+    <li><code>940dda6</code> GM 工作台：公會等級標籤改為階級內等級加累計</li>
+    <li><code>a686ca0</code> 亡者峽谷：悲嘆／祭壇結算仍暗屏時，改為結算後自動回城</li>
+    <li><code>863c12c</code> 亡者峽谷：修復悲嘆／祭壇結算暗屏</li>
+    <li><code>5898f97</code> GM 工作台：任務管理列出已接任務</li>
+    <li><code>709e8c2</code> 亡者峽谷：修復祭壇／悲嘆刷完不進結算</li>
+    <li><code>b128869</code> GM 工作台：入場次數清單擴充至 42 項並可分組重置</li>
+    <li><code>bb0e163</code> 修復哈林強襲／黎明裂縫仍鎖定，以及祭壇波次</li>
+    <li><code>624647a</code> 修復哈林強襲／黎明裂縫入場次數、祭壇波次與冥靈死亡後卡住</li>
+    <li><code>db0cf54</code> 修復緹娜等 NPC 商店點了沒有選單</li>
+    <li><code>fe11400</code> 多項修復：凝視禮盒、緹娜常開、冥靈／祭壇載入序列、黑鑽撤退不虛弱等</li>
+    <li><code>b93e2bc</code> 修復故事簿右鍵無法使用</li>
+    <li><code>74e689f</code> 修復三個卡關任務：疑惑之村電梯、米內特會面、毀滅紀碎片</li>
+    <li><code>d30ba64</code> 補上仍漏計的劇情版副本計數</li>
+  </ul>
+
+  <h2>2026-12-24</h2>
+  <ul>
+    <li><code>c033380</code> 功能：通關翻牌連動，翻上方第 N 張會自動翻下方第 N 張</li>
+    <li><code>7f8e31d</code> 功能：黑鑽常開且永不過期，下排翻牌免費</li>
+    <li><code>3564ab2</code> 戰鬥通行證與流浪之旅補計智慧的引導劇情版</li>
+    <li><code>bddb7e3</code> 補齊洞察之眼、希洛克征戰等特殊頻道</li>
+    <li><code>200673a</code> 成長加速：每日通關智慧的引導改認劇情版</li>
+    <li><code>90ab965</code> 修復風暴航路／智慧的引導接了卻進不了劇情本</li>
+    <li><code>0fbcb34</code> 修復成長加速每週推薦地下城不計數</li>
+    <li><code>8044844、37e194f</code> 停用聖域降臨，並在巴恩入口提示活動已關閉</li>
+    <li><code>cabaa92、57ab724</code> 修復聖域 Lv105 史詩武器自選禮盒無法開啟</li>
+    <li><code>e512ae4</code> 修復降臨終結打完不計數</li>
+    <li><code>3e127f6、0a37d86</code> 修復聖域巴恩會面、監視者交付與降臨終結顯示</li>
+    <li><code>85c24c7、bbed93d、c3366fa、9a2854f</code> 回城自動處理定為：白裝整批賣、藍裝整批分解、紫裝保留</li>
+    <li><code>9d259f7</code> 修復刷圖時誤提示獲得決鬥勝點</li>
+    <li><code>650f43b</code> 修復任務地點閃退</li>
+    <li><code>faf0eb4</code> 修復稱號簿收藏，避免背包被鎖住</li>
+    <li><code>2895691</code> 修復武器自動脫下與武器時裝</li>
+    <li><code>980330a</code> 功能：新增進城公告</li>
+    <li><code>c688959、573916e、6ca4e92、eb7d624</code> 修復決鬥任務計數與鷹吉會面引導</li>
+    <li><code>e72b4a5</code> 源碼：啟動器源碼加入倉庫</li>
+    <li><code>78e9863</code> 功能：新角色自動加入滿級公會</li>
+    <li><code>a1732ee</code> 修復任務接了之後重登變回未接</li>
+    <li><code>3034d82</code> 修復團隊頻道進不去</li>
+    <li><code>87cd71b</code> 移植公會申請、邀請與目錄</li>
+    <li><code>ca39e6f</code> 未實裝活動不再下發入口</li>
+    <li><code>e070b25、61848d0</code> 修復公會窗口亂碼</li>
+    <li><code>4565053</code> 修復禮盒領取誤報空間不足；新角色決鬥資料與 GM 可調決鬥等級</li>
+    <li><code>fffda3b</code> 登入綁定容錯</li>
+    <li><code>f989bca、f6e7dd4</code> 自由決鬥房嘗試新的進房順序後仍閃退，恢復暫不可用提示</li>
+    <li><code>df3e3fa、e262729</code> 領悟者卷軸後，二覺主動技能自動加滿</li>
+    <li><code>9c5d721、6fb0eec</code> 修復寵物錯位，寵物欄滿時提示保留任務進度</li>
+    <li><code>f969a2f</code> 文件：新增決鬥場修復說明</li>
+    <li><code>200c758</code> 組隊：修復邀請、踢人、隊長轉讓等</li>
+    <li><code>3ac73d3、282dd75、8b77cbb、3b08db0</code> 自由決鬥建房多次閃退，改為提示暫不可用</li>
+    <li><code>fac94b6</code> PK 配點與刷圖配點分離，並修復神殿之巅劇情循環</li>
+    <li><code>ebb249c</code> 修復決鬥 AI 房沒有對手</li>
+    <li><code>b3a75d1</code> 風雲兒自動加點計數、決鬥練習房、空名角色任務過濾</li>
+    <li><code>ea5b140、bd22e6e、6522457、f59f9cf、209ac15、e4bf9b5</code> 決鬥場：修復進場閃退、英文框、任務手冊與 NPC 任務交付</li>
+    <li><code>e319fa0</code> 決鬥頻道併入既有區塊，修復自動連接無限重試</li>
+    <li><code>0112645</code> 補齊決鬥場頻道、開放三覺任務、任務金幣刷新</li>
+    <li><code>df319d4</code> 修復光環／優享個人傳送未知錯誤</li>
+    <li><code>8d78bbb</code> 修復成長指引 95 級卡在飛空艇目的地，以及活動疲勞藥喝不了</li>
+  </ul>
+
+  <h2>2026-12-23</h2>
+  <ul>
+    <li><code>0a5096b</code> 修復 Buff 強化重登後失效</li>
+    <li><code>912bac8</code> 修復遠端登入時選角全空</li>
+    <li><code>e6ef723</code> 修復成長加速二覺技能不計數</li>
+    <li><code>081ec9b</code> 修復成長加速碼頭未開放</li>
+    <li><code>11863cc</code> 修復系統設置持久化</li>
+    <li><code>692fcc7</code> 修復技能冷卻提示不顯示</li>
+    <li><code>2f84727</code> 修復活動日曆入口</li>
+    <li><code>7c8211c</code> 已開啟活動全面計數審計</li>
+    <li><code>d8ff876、881bc01</code> 修復成長加速任務不計數</li>
+    <li><code>51f0a59</code> 禮包物品分類整體檢查</li>
+    <li><code>34597d1</code> 修復成長加速角色重登標記消失</li>
+    <li><code>687c77e</code> 功能：新角色點券每次補足 100 萬，個人與帳號倉庫直接滿倉庫</li>
+    <li><code>bf6d6cf</code> 功能：GM 工作台線上熱更新，發東西不停服、不斷線</li>
+    <li><code>a129329</code> 修復果汁機郵件附件空白</li>
+    <li><code>ba3781b</code> 修復世界樹任務路徑閃退，果汁機加入聊天榨汁入口</li>
+    <li><code>2f4edeb</code> 修復活動物品欄擴展券不能用</li>
+    <li><code>6c43857</code> 修復等級禮包無城鎮圖標，改為進城自動寄送到郵箱</li>
+    <li><code>4cf2874、2f8ee90</code> 修復聊天頻道回顯：普通／頻道／隊伍／公會／私聊與裝備連結</li>
+    <li><code>d5525e2、2ab0d6a、243365e</code> 修復成長加速遠端轉換與區域通行標記</li>
+    <li><code>f5007a9、ed25187</code> 修復快捷鍵無法記憶或保存後被清空</li>
+    <li><code>2fefed2</code> 修復寵物飼料等寵物欄物品購買後進入寵物消耗品欄</li>
+    <li><code>f315a88、9a1003a、c0138e6、4a5f9a4</code> 功能：新增回城自動賣白裝、分解藍裝、新角色點券 100 萬與 GM 工作台，並調整工作台面板與發點券</li>
+    <li><code>eb1bae4</code> 初始匯入：以 100CN 典藏單機版 1.1 修復源碼重建倉庫（原樣結構）</li>
+  </ul>
+</body>
+</html>

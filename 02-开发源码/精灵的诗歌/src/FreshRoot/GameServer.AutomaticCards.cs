@@ -25,6 +25,7 @@ public sealed class SettlementCardRound {
 }
 public sealed partial class GameServer {
  private static bool NoOrdinaryCard(GameSession s) => s.MiangRun!=null || s.SpecialRunKind==6 ||
+     EmpireArenaCN.Dungeon(s.DungeonId) ||
      StoryEntry.NoResultCard(s.DungeonId) ||
      s.SpecialRunKind==7 && !ExileRun.Final(s.DungeonId);
  // All fifteen normal, guide and solo Exile scripts say [gold card use] 0.
@@ -106,7 +107,7 @@ public sealed partial class GameServer {
   return reply.ToArray();
  }
  private async Task SelectSettlementCardAsync(Stream stream,GameSession s,byte[] body){
-  if(!s.CardLayoutReady||!s.SettlementPublished||s.Phase!="Dungeon"||!CurrentPlayer(s)){
+  if(EmpireArenaCN.Dungeon(s.DungeonId)||!s.CardLayoutReady||!s.SettlementPublished||s.Phase!="Dungeon"||!CurrentPlayer(s)){
    await SendAsync(stream,s,1,71,CardRejection(20),"card-inactive71");return;
   }
   bool shape=body.Length==1&&body[0]<4||body.Length==2&&body[0]<=1&&body[1]<4;
@@ -152,6 +153,10 @@ public sealed partial class GameServer {
   return available.Length==0?-1:available[Random.Shared.Next(available.Length)];
  }
  private async Task<bool> ClaimFreeCardAsync(Stream stream,GameSession s,string reason,int requested=-1,bool nativeRaid=false,bool linkPaid=false){
+  // All nine conquest DGN disable reward cards. C46 handles the separate
+  // sequence reward. A late C71 or timer must not create a generic card receipt.
+  if(EmpireArenaCN.Dungeon(s.DungeonId))
+  {s.AutoCardDue=default;return false;}
   if(s.FreeCardClaimed){
    // Dedicated rewards can be granted before card selection (Oculus/Wisdom).
    // Reveal them once without granting again or moving an already chosen card.
@@ -259,6 +264,7 @@ public sealed partial class GameServer {
  // 所以在结算状态被清掉之前先补翻。只翻未翻的牌（FreeCardClaimed 的 ClaimFreeCardAsync
  // 自己会跳过），奖励走现有翻牌逻辑，翻完立刻把“谁翻了哪张”同步给全队（op71）。
  private async Task ClaimFreeCardOnExitAsync(Stream stream,GameSession s,string reason){
+  if(EmpireArenaCN.Dungeon(s.DungeonId))return;
   // Upper already flipped but the linked lower flip failed earlier (e.g.
   // inventory full): retry it once on exit so the free reward is not lost.
   if(s.FreeCardIndex>=0){

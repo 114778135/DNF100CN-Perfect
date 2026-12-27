@@ -35,6 +35,10 @@ public sealed class GameSession
     internal Sanctuary.Run SanctuaryRun;
     internal DarkDimensionCN.Run DarkRun;
     internal (int Owner,uint Dungeon,long Entry)? WeddingEntry;
+    internal WeddingFlight WeddingRun;
+    // C1452 can trigger C7 followed by C4 on the same channel. Keep IDs, never wire indices.
+    internal (int Captain,int Partner,byte Realm)? EmpireArenaTeam;
+    internal EmpireArenaRun? EmpireReady, EmpireFight;
     internal AbaddonCN.Run Abaddon;
     internal GraveTowerCN.Run Grave;
     internal GriefTowerCN.Run Grief;
@@ -111,6 +115,8 @@ public sealed class GameSession
     public bool InLoginRoom;
     internal long SeriaDoorSentUntil;
     internal uint SeriaEntryTown;
+    internal uint SeriaWarpTown;
+    internal (int Character,uint Dungeon,DateTimeOffset Entered)? AwakeningTitleReport;
     internal bool AdventureRosterSent;
 
     public bool EntryQuestSyncPending;

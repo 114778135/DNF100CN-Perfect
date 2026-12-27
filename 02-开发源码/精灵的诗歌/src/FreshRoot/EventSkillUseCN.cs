@@ -57,6 +57,23 @@ public sealed partial class GameServer
             drill.RecordDrillSkill(s,skill,Environment.TickCount64);
             return; // The practice ring does not credit pass or growth missions.
         }
+        if (s.EmpireFight is { ActiveRole:1 } tag)
+        {
+            // 战斗成员 1 来自 N1382。选中角色仍是队长，不能据队长的同号技能
+            // 记个人称号或成长任务。账号探险记沿用出战成员的已学技能与去重条件。
+            if (!tag.Active(s) || !BattlePassOpen() || skill>=512 ||
+                _store.FindCharacter(tag.Partner) is not {} member || member.AccountId!=tag.Account ||
+                (ATInfighterSkills.Owns(member.Job,skill) && !ATInfighterSkills.CanCast(member,skill,_store)) ||
+                (ATParamedicSkills.Owns(member.Job,skill) && !ATParamedicSkills.CanCast(member,skill,_store)) ||
+                !EventSkillUseCN.ConsumesCube(member.Job,skill) ||
+                !_store.DisplaySkills(member).TryGetValue(skill,out var actual) || actual.Level<=0) return;
+            long stamp=Environment.TickCount64;
+            if (s.PreviousEventSkill is {} last && last.Character==member.Id && last.Dungeon==s.DungeonId &&
+                stamp-last.Tick<500 && last.Body.AsSpan().SequenceEqual(body)) return;
+            s.PreviousEventSkill=(member.Id,s.DungeonId,stamp,(byte[])body.Clone());
+            await BattlePassFactAsync(stream,s,15,1,3037);
+            return;
+        }
         bool cube=EventSkillUseCN.ConsumesCube(row.Job,skill) && BattlePassOpen();
         byte grow=CharStore.GetGrowType(row);
         int stage=grow>>4, branch=grow&15;

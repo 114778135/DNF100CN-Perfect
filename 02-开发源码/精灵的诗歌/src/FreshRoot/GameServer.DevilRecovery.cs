@@ -148,7 +148,7 @@ public sealed partial class GameServer
         CurrentPlayer(s) && s.Phase=="Dungeon" && s.DungeonEnteredAt!=default &&
         RetreatDungeonWeakens(s.DungeonId) && !s.SettlementStarted && !s.SettlementPublished &&
         !s.Op31Sent && !PendingClearOnExit(s) &&
-        s.Gathering==null &&
+        s.EmpireFight==null && s.Gathering==null &&
         s.SpecialRunKind==0 && s.SpecialRunPartyId==0 && s.SpecialPartyMode==0 && !IsAnyRaidChannel(s) &&
         s.ForestRun==null && s.AccelerationRun==null && s.GrowthRun==null && s.SoulTournament==null &&
         s.WatcherRun==null && s.SanctuaryRun==null && s.MiangRun==null && s.DarkRun==null && s.Hope==null;

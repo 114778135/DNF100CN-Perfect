@@ -23,7 +23,7 @@ public sealed partial class GameServer
         s.Oculus==null && s.Evildom==null && s.BlackCrow==null && s.Exile==null &&
         s.DungeonId is not (CareerPreview.Dungeon or GatheringRun.Dungeon or DestinyCN.Dungeon or
             AwakeningTrial.Dungeon or SirocoStory.Dungeon or SirocoQuestChain.FirstAwakening) &&
-        SpecialDungeons.Find(s.DungeonId)==null &&
+        !EmpireArenaCN.Dungeon(s.DungeonId) && SpecialDungeons.Find(s.DungeonId)==null &&
         EliteParty.GroupOf(s.DungeonId)==0;
 
     private bool CompanionField(GameSession s) =>

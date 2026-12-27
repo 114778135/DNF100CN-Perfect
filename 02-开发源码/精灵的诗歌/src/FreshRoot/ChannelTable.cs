@@ -189,7 +189,7 @@ public sealed class ChannelTable
 		{
 			list2.Add(new ChanEndpoint(item3, Assign(item3)));
 		}
-		foreach (ChanDef item4 in source.Where((ChanDef d) => SpecialTypes.Contains(d.Type) || d.Group == 111 ||
+		foreach (ChanDef item4 in source.Where((ChanDef d) => SpecialTypes.Contains(d.Type) || d.Type==EmpireArenaCN.Channel || d.Group == 111 ||
 			includeNeo && d.Type==NeoDimensionCN.Channel && d.Dungeon=="[neo_dimension]"))
 		{
 			list2.Add(new ChanEndpoint(item4, Assign(item4)));
@@ -197,7 +197,7 @@ public sealed class ChannelTable
 		Endpoints = list2;
 		DirectoryEndpoints = list2.Where((ChanEndpoint e) => e.Def.Group != 98 && e.Def.Dungeon != "[stormpass]").ToArray();
 		GroupOrder = DirectoryGroupOrder.Where((uint g) => DirectoryEndpoints.Any((ChanEndpoint e) => e.Def.Group == g))
-			.Concat(DirectoryEndpoints.Where(e=>e.Def.Type is NeoDimensionCN.Channel or AeternaCN.Channel)
+			.Concat(DirectoryEndpoints.Where(e=>e.Def.Type is NeoDimensionCN.Channel or AeternaCN.Channel or EmpireArenaCN.Channel)
 				.Select(e=>e.Def.Group)).Distinct().ToArray();
 		int Assign(ChanDef c)
 		{

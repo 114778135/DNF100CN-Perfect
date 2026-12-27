@@ -262,9 +262,12 @@ public sealed partial class CharStore
         try { return PetInventory.Write(state,pets); }
         catch (InvalidDataException) { return null; }
     }
-    internal PurchasedItem? PurchaseItem(CharRow row, CashShopCatalog.Offer offer, int quantity,
-        int expansion, int cargo, bool avatar, int period, int ability, long now)
+    // Plan one cash-shop line (inventory, currency, per-character stamps) without
+    // saving, so a basket of several lines can be committed as one order.
+    private PurchasedItem? PlanCashLine(CharRow row, CashShopCatalog.Offer offer, int quantity,
+        int expansion, int cargo, bool avatar, int period, int ability, long now, out string reason)
     {
+        reason="购买未完成，请核对商品和角色状态。";
         if (quantity is < 1 or > 32 || offer.Cera <= 0 || offer.Cera > GetCera(row)/quantity) return null;
         string state = row.StateJson;
         (int Slot,long Count,bool IsNew) grant = (-1,0,false);
@@ -355,11 +358,20 @@ public sealed partial class CharStore
         int balance = GetCera(row) - (int)(offer.Cera*quantity);
         var paid = WithCera(state,balance);
         if (GetCera(row with {StateJson=paid}) != balance) return null;
-        var saved = WeeklyCashBag(offer.Item)
-            ? CommitWeeklyCashBag(row,offer,quantity,now,paid)
-            : MonthlyCashProduct(offer.Item)!=0
-            ? CommitMonthlyCashBag(row,offer,quantity,now,paid)
-            : CommitCharacterState(row,paid);
-        return saved == null ? null : new PurchasedItem(saved,grant.Slot,grant.Count,grant.IsNew,now);
+        return new PurchasedItem(row with {StateJson=paid},grant.Slot,grant.Count,grant.IsNew,now);
     }
+
+    internal PurchasedItem? PurchaseItem(CharRow row, CashShopCatalog.Offer offer, int quantity,
+        int expansion, int cargo, bool avatar, int period, int ability, long now)
+    {
+        var plan=PlanCashLine(row,offer,quantity,expansion,cargo,avatar,period,ability,now,out _);
+        if (plan==null) return null;
+        var saved = WeeklyCashBag(offer.Item)
+            ? CommitWeeklyCashBag(row,offer,quantity,now,plan.Row.StateJson)
+            : MonthlyCashProduct(offer.Item)!=0
+            ? CommitMonthlyCashBag(row,offer,quantity,now,plan.Row.StateJson)
+            : CommitCharacterState(row,plan.Row.StateJson);
+        return saved == null ? null : plan with {Row=saved};
+    }
+
 }

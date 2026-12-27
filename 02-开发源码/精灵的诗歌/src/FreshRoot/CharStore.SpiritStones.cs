@@ -15,6 +15,12 @@ public sealed partial class CharStore
     // Legacy over-limit stacks in these groups can be reduced by a manual split.
     private static int SplitLimit(long item) => item switch
     {
+        2683401 => 1000, // chn_mat_weddingticket.stk
+        10002629 => 1000, // chn_box_wedding_01.stk [stack limit]
+        // chn_stk_couple_point_item.stk [stack limit]. Keep older stacks splittable.
+        10002901 => 999,
+        WeddingCapsuleCN.Item => 1000, // chn_stk_couple_growth_capsule.stk
+        _ when WeddingJarCN.IsJar(item) => 1000, // chn_wedding_system_2014 [stack limit]
         _ when CollectBoxCN.StackOfThousand(item) => 1000,
         >=ElfResolveOrb.First and <=ElfResolveOrb.Last or 490710864 => ElfResolveOrb.Stack,
         10318076 or 10318078 or 10318080 or 10318082 or 10318084 or 10318086 => 1000,
@@ -52,7 +58,8 @@ public sealed partial class CharStore
     private static long StackCapacity(long item) => item switch
     {
         _ when SplitLimit(item) is > 0 and var limit => limit,
-        10002610 or 10002617 => 1000L,
+        10002609 or 10002610 or 10002617 or 10002905 or >=10002765 and <=10002768 => 1000L,
+        >=10002611 and <=10002615 => 1L,
         _ when AvatarDyes.IsMaterial(item) => 1000L,
         _ when SpecialSingle(item) => 1L,
         HopeShops.GoldenBox => 1L,

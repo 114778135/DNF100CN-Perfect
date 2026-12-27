@@ -76,12 +76,39 @@ public sealed partial class GameServer {
   }
   else if(CurrentPlayer(s)&&s.Phase=="Town"&&body.Length==17&&body[16]==0){
    uint item=BitConverter.ToUInt32(body,0),qty=BitConverter.ToUInt32(body,4),shop=BitConverter.ToUInt32(body,8),npc=BitConverter.ToUInt32(body,12);
-   if (npc==20013 && shop==1208 && item is 10002616 or 10002610)
+   if (npc==20011 || shop is 1206 or 1207)
+       result=BuyAtYunqing(s,before,npc,shop,item,qty,body,out purchaseFailure);
+   else if (npc is 20013 or 20014 || shop==1208)
    {
-       if (AtWeddingPriest(s)) result=_store.BuyWeddingItem(before,item,qty);
-       if (result==null) purchaseFailure=item==10002616 ?
-           "大司祭 · 每箱 10000 金币，请检查距离、金币和背包空位。未扣金币。" :
-           "大司祭 · 每个心意娃娃需要 5 个未锁定的绝情娃娃，请检查距离和材料栏空位。未扣材料。";
+       if (shop!=1208 || !AtWeddingCounter(s,npc))
+           purchaseFailure="请前往大司祭身旁，礼堂内需有本场资格。";
+       else if (GoodsReplay(s,before.Id,21,body))
+           purchaseFailure="该笔购买已处理，请检查背包。";
+       else
+       {
+           result=_store.BuyWeddingItem(before,item,qty);
+           if (result!=null) GoodsReplay(s,before.Id,21,body,true);
+           else purchaseFailure=item switch
+           {
+               10002616 => "大司祭 · 每箱 10000 金币，请检查金币和背包空位。未扣金币。",
+               10002610 => "大司祭 · 每个心意娃娃需要 5 个未锁定的绝情娃娃，请检查材料栏空位。未扣材料。",
+               10002625 or 10002626 => "大司祭 · 每个礼炮 1000 金币，请检查金币和消耗品栏空位。未扣金币。",
+               _ => "大司祭 · 该物品暂时不能购买，未扣金币或材料。"
+           };
+       }
+   }
+   else if (npc==EmpireArenaCN.Npc || shop==EmpireArenaCN.Shop)
+   {
+       bool counter=npc==EmpireArenaCN.Npc && shop==EmpireArenaCN.Shop;
+       bool replay=counter && GoodsReplay(s,before.Id,21,body);
+       if(counter && !replay && InEmpireArena(s) &&
+          Math.Abs((long)s.X-153)<=180 && Math.Abs((long)s.Y-253)<=100)
+           result=_store.BuyEmpireArenaItem(before,item,qty);
+       if(result!=null) GoodsReplay(s,before.Id,21,body,true);
+       else if(replay) purchaseFailure="这笔购买已经完成，未重复扣款或扣除材料。";
+       else purchaseFailure=EmpireArenaCN.Goods(item)
+           ? "贝雅特丽齐 · 请核对频道、距离、兑换材料、道具锁、限购次数和背包空间。未扣材料。"
+           : "贝雅特丽齐 · 该商品暂不可兑换，未扣材料。";
    }
    else if (LevelShops.InForestShop(npc,shop) && ForestFestival.Find(item) is {} offer)
    {
@@ -153,8 +180,11 @@ public sealed partial class GameServer {
   var ack=new List<byte>{1};
   Wire.PutU32(ack,(uint)CharStore.GetGold(result.Row));Wire.PutU32(ack,0);Wire.PutU32(ack,0);
   Wire.PutU32(ack,(uint)CharStore.GetCera(result.Row));
-  ack.AddRange(Packets.UpdateItem14(result.Slot,result.Item,result.Count,
-      CharStore.GetUnsealed(result.Row),CharStore.GetDurability(result.Row)).AsSpan(3).ToArray());
+  bool furniture=BitConverter.ToUInt32(body,8)==1206 && BitConverter.ToUInt32(body,12)==20011;
+  var purchaseRow=furniture ? Packets.UpdateItem14(result.Slot,result.Item,result.Count)
+      : Packets.UpdateItem14(result.Slot,result.Item,result.Count,
+          CharStore.GetUnsealed(result.Row),CharStore.GetDurability(result.Row));
+  ack.AddRange(purchaseRow.AsSpan(3).ToArray());
   ack.Add(0);
   await SendAsync(stream,s,1,21,ack.ToArray(),"npc-buy21");
   await SendCraftChangesAsync(stream,s,before);
@@ -174,6 +204,9 @@ public sealed partial class GameServer {
       if (s.AdventureOwner==result.Row.Id) await UpdateAdventureProgressAsync(stream,s);
       await PublishBagReceiptAsync(stream,s,"伽拉德 · 世界树之叶兑换",before,result.Row,item=>FestivalName(item));
   }
+  if (furniture) await SendWeddingFurnitureAsync(stream,s);
+  if (furniture || BitConverter.ToUInt32(body,8)==1207 && BitConverter.ToUInt32(body,12)==20011)
+      await SendWeddingPointsAsync(stream,s,result.Row);
   if (result.Item is 10002616 or 10002610)
   {
       await PublishBagReceiptAsync(stream,s,"大司祭",before,result.Row,sku=>sku==10002616 ? "真爱考验箱" : "心意娃娃");

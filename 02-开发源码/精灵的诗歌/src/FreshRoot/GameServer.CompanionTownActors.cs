@@ -171,16 +171,3 @@ public sealed partial class GameServer
     }
 }
 #endif
-
-internal sealed class BattleLoadout100
-{
-    internal readonly IReadOnlyList<(int EquipSlot,uint ItemId)> Gear;
-    internal readonly Dictionary<int,CharStore.CraftState> Craft;
-    internal readonly Dictionary<int,int> Durability;
-    internal BattleLoadout100(CharRow? row)
-    {
-        Gear=row==null ? CharStore.StarterEquipmentForJob(0) : CharStore.EquipmentForClient(row);
-        Craft=row==null ? new() : CharStore.GetCraftState(row);
-        Durability=CharStore.GetDurability(row);
-    }
-}

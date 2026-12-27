@@ -26,7 +26,9 @@ public static partial class Packets {
   LoadGatheringRooms(map);
   LoadDarkRooms(map);
   LoadAbaddonRooms(map);
+  LoadEmpireArenaRooms(map);
   LoadNeoRooms(map);
+  LoadWeddingRoom(map);
   // 疑惑之村(53)任務3352電梯房76384與普通入口16408共用電梯召喚器
   // 1112:PVF召喚行喚出獨眼巨人56716(Lv49,special1/index0),其死亡
   // 才停穩電梯開出口。衍生房間表只剩布景哥布林(actor423,code1)且

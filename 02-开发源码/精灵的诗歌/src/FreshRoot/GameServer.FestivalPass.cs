@@ -16,6 +16,7 @@ public sealed partial class GameServer
             s.DungeonEnteredAt==default) return;
         if(s.Selected is {} finisher && FestivalRaidCleared(s,finisher))
             await SyncFestivalRaidReceiptsAsync(s);
+        await RecordWeddingCapsuleEnergyAsync(stream,s);
         var recommended=await SaveRecommendedClear03Async(s,recommendedBooked);
         if(!recommendedBooked)await RecordPassClearAsync(stream,s,result.Length>10 ? result[10] : (byte)0);
         await RecordTreeFactAsync(s,login:false,properBooked:recommendedBooked);

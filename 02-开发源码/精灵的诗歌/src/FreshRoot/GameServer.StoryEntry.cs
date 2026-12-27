@@ -15,7 +15,7 @@ internal static partial class StoryEntry
 
     // CN100 DGN explicitly distinguishes [no fatigue] and
     // [use fatigue only start dungeon]. Leave special fees to their owners.
-    internal static bool FreeEntry(uint dungeon) => dungeon is 522 or 100000157 or 100000158
+    internal static bool FreeEntry(uint dungeon) => dungeon is WeddingCN.Dungeon or 522 or 100000157 or 100000158
         or (>= 400000898 and <= 400000916);
 
     // CN100: these exact 46 field ids are interleaved with unrelated DGNs.
@@ -32,6 +32,7 @@ internal static partial class StoryEntry
     // All Aeterna maps disable character EXP. Exploration EXP is separate.
     // Same combat and settlement exclusion for all five Abaddon floors.
     internal static bool NoCombatExp(uint dungeon) =>
+        dungeon==WeddingCN.Dungeon ||
         NeoDimensionCN.Dungeon(dungeon) ||
         dungeon is SirocoQuestChain.SecondAwakening or (>= 100000157 and <= 100000161)
             or (>= 400001003 and <= 400001016) || AeternaField(dungeon);
@@ -43,6 +44,7 @@ internal static partial class StoryEntry
 
     // A separate ground reward is never an ordinary settlement card.
     internal static bool NoResultCard(uint dungeon) =>
+        dungeon==WeddingCN.Dungeon ||
         dungeon==SoulRushCN.Dungeon ||
         GriefTowerCN.Handles(dungeon) || // own tower table, no ordinary flip
         NeoDimensionCN.Dungeon(dungeon) ||

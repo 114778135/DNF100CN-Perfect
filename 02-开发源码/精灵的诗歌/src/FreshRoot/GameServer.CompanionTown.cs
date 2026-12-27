@@ -210,7 +210,11 @@ public sealed partial class GameServer
         {
             if (!_companionViews.TryGetValue(s, out var entered)) return;
             if (s.CompanionTrip is { } trip && trip.Current(s) && entered.Same(s.CompanionGroup))
+            {
+                bool first = !entered.Away;
                 entered.Away = true;
+                if (first && CompanionSoloView(s)) await HideCompanionPartyAsync(s, entered.Group);
+            }
             else if (s.Phase is "DungeonSelect" or "Dungeon")
                 await RemoveCompanionTownActorsAsync(s);
             else if (s.Phase == "CharacterList") _companionViews.Remove(s);

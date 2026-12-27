@@ -270,7 +270,8 @@ public sealed partial class GameServer
     {
 #if CN100_SHORTCUTS
         if (ActiveCompanionRoster(s) is {} group)
-            return CompanionNativeInfo(s,group,refresh || s.Phase=="DungeonSelect");
+            return CompanionSoloView(s) ? NativePartyRemoval(s,0)
+                : CompanionNativeInfo(s,group,refresh || s.Phase=="DungeonSelect");
 #endif
         if(s.PartyId==0)return NativePartyRemoval(s,0);
         return ComposePartyInfo(s,s.PartyId,_parties.Members(s.PartyId),

@@ -2822,6 +2822,9 @@ public sealed partial class GameServer
         if (op is 21 or 707 or 885 && await TryTerraniumAsync(stream,s,op,body)) return;
         if (op==17 && await TryEarringTradeAsync(stream,s,body)) return;
         if (op==17 && await TryAnnouncementChatAsync(stream,s,body)) return;
+#if CN100_SHORTCUTS
+        if (op==17 && await TryCompanionChatAsync(stream,s,body)) return;
+#endif
         if (op==17 && await TryCapsuleChatAsync(stream,s,body)) return;
         if (op==17 && await TrySanctuaryWeaponBoxChatAsync(stream,s,body)) return;
         if (op==17 && await TryGrowthRegistrationAsync(stream,s,body)) return;

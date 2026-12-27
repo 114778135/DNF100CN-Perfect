@@ -18,6 +18,8 @@ internal static class Program
     [STAThread]
     private static void Main()
     {
+        // 啟動時先清掉之前累積的日誌，再開始寫本次的日誌。
+        PluginLoader.ClearOldLogsAtStartup();
         ApplicationConfiguration.Initialize();
         Application.Run(new MainForm());
     }

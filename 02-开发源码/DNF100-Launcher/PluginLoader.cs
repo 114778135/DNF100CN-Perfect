@@ -20,6 +20,10 @@ internal static class PluginLoader
     internal static void LoadAll(Process started, string clientDir, string gameExe, Action<string> log)
     {
         string target = Path.Combine(clientDir, Folder);
+        // 寫入本次日誌之前，先清掉上一次留下的日誌，避免一直累積。
+        ClearOldLogs(target);
+        if (!string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(clientDir)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(Program.ExeDir)), StringComparison.OrdinalIgnoreCase))
+            ClearOldLogs(Path.Combine(Program.ExeDir, Folder));
         try { Directory.CreateDirectory(target); } catch { }
         void Diag(string line)
         {
@@ -87,6 +91,56 @@ internal static class PluginLoader
 
     private static int SafePid(Process p) { try { return p.Id; } catch { return -1; } }
 
+    // 登入器啟動時：清掉登入器旁與上次遊戲資料夾 DnfDebug 內的舊日誌。
+    internal static void ClearOldLogsAtStartup()
+    {
+        try { ClearOldLogs(Path.Combine(Program.ExeDir, Folder)); } catch { }
+        try
+        {
+            string settings = Path.Combine(Program.ExeDir, "launcher-settings.json");
+            if (!File.Exists(settings)) return;
+            var s = Settings.Load(File.ReadAllText(settings));
+            if (s == null || string.IsNullOrWhiteSpace(s.GamePath)) return;
+            string? dir = Path.GetDirectoryName(Path.GetFullPath(s.GamePath.Trim()));
+            if (!string.IsNullOrEmpty(dir)) ClearOldLogs(Path.Combine(dir, Folder));
+        }
+        catch { }
+    }
+
+    // 刪除 DnfDebug 內的 launcher-plugin.log，以及已結束的遊戲程序留下的 <插件>-<pid>.log。
+    // 仍在執行的程序所屬日誌、設定檔（.ini 等）與其他檔案一律不動；刪除失敗直接忽略。
+    private static void ClearOldLogs(string folder)
+    {
+        try
+        {
+            if (!Directory.Exists(folder)) return;
+            try { File.Delete(Path.Combine(folder, "launcher-plugin.log")); } catch { }
+            foreach (var file in Directory.GetFiles(folder, "*.log"))
+            {
+                try
+                {
+                    string stem = Path.GetFileNameWithoutExtension(file);
+                    int dash = stem.LastIndexOf('-');
+                    if (dash <= 0 || dash == stem.Length - 1) continue;
+                    string digits = stem[(dash + 1)..];
+                    if (!digits.All(char.IsAsciiDigit)) continue;
+                    if (!int.TryParse(digits, out int pid) || pid <= 0) continue;
+                    if (IsRunning(pid)) continue;
+                    File.Delete(file);
+                }
+                catch { }
+            }
+        }
+        catch { }
+    }
+
+    private static bool IsRunning(int pid)
+    {
+        try { using var p = Process.GetProcessById(pid); return !p.HasExited; }
+        catch (ArgumentException) { return false; }
+        catch { return true; }
+    }
+
     private static List<string> Prepare(string clientDir, string target, Action<string> diag)
     {
         // 1. 內嵌插件：客戶端沒有、或與內嵌版本不同時寫入。
@@ -120,6 +174,7 @@ internal static class PluginLoader
             foreach (var src in Directory.GetFiles(bundled))
             {
                 if (new[] { "DnfIme.dll", "DnfRapid.dll", "RapidInputHelper.exe" }.Contains(Path.GetFileName(src), StringComparer.OrdinalIgnoreCase)) continue;
+                if (Path.GetExtension(src).Equals(".log", StringComparison.OrdinalIgnoreCase)) continue;
                 try
                 {
                     string dst = Path.Combine(target, Path.GetFileName(src));

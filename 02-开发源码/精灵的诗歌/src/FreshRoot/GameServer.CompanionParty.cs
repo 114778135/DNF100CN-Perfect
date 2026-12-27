@@ -142,11 +142,7 @@ public sealed partial class GameServer
             var trip=new CompanionDeparture(group,team,s.DungeonId,s.DungeonEnteredAt.UtcTicks);
             s.CompanionTrip=trip;
             trip.Pending=PrepareCompanions(s,nativeElite);
-            // Ordinary channel 22: keep the formed party for this run even when
-            // the deployed collection has no usable companion map/AIC, so CMD 16
-            // does not send companion-remove9. Combat projection still requires Pending.
-            // Native elite keeps the old rule: no deployment means no trip.
-            if (trip.Pending==null && nativeElite) s.CompanionTrip=null;
+            if (trip.Pending==null) s.CompanionTrip=null;
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {

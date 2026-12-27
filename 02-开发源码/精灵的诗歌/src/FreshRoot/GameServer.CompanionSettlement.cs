@@ -11,8 +11,7 @@ public sealed partial class GameServer
     // N9 的临时角色没有独立会话。资格以出发时锁定的主人、队伍和入图时间为准。
     private bool CompanionSettlementRun(GameSession s) =>
         s.CompanionTrip is {} trip && s.Phase=="Dungeon" && s.DungeonEnteredAt!=default &&
-        trip.Current(s) && CompanionSolo(s) && ModCatalog.CollectionEnabled &&
-        (trip.Pending!=null || s.CompanionVisit!=null);
+        trip.Current(s) && CompanionSolo(s) && ModCatalog.CollectionEnabled;
 
     private bool CompanionOwnerCard(GameSession s) =>
         CompanionSettlementRun(s) && s.SettlementStarted && s.SettlementPublished &&

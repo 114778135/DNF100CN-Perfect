@@ -41,8 +41,10 @@ public sealed partial class GameServer
         if (!ReferenceEquals(s.CompanionGroup,group) || !OwnsCompanionRoster(s,group) ||
             !CurrentPlayer(s) || s.Stream is not {} stream || s.Closing || s.ExitHandled ||
             !ModCatalog.CollectionEnabled) return;
-        // N11 must precede N9: N9 caches the peer identity installed by N11.
-        await PublishCompanionPeersAsync(stream,s,group);
+        // Do not publish synthetic N11 peers for AI companions. N11 writes
+        // 0x7E000000|id into member+0x44, and the local companion bind
+        // (us100_shortcuts / DnfCompanion) only accepts member+0x44 == 0.
+        // The original local server never sent this N11.
         await SendAsync(stream,s,0,9,CompanionNativeInfo(s,group,false),"companion-party9");
         await SendAsync(stream,s,0,26,PartyUdp.BuildHost26(0),"companion-host26");
         s.CompanionRosterNumber=group.PartyNumber;

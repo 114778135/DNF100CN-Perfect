@@ -96,6 +96,11 @@ public sealed partial class GameServer
                 BinaryPrimitives.WriteUInt32LittleEndian(reply.AsSpan(4),peer);
                 BinaryPrimitives.WriteUInt32LittleEndian(reply.AsSpan(8),me);
                 reply[20]=slot;
+                // The echoed discovery body is opcode 0, slot 0, subtype 3.
+                // Subtype 3 is ignored, and slot 0 is the owner, so the
+                // companion connecting flag stays set. Answer as subtype 1
+                // from this companion slot; that path clears 0x20A5E1.
+                RewriteCompanionBootstrapBody(reply,slot);
                 replies.Add(reply);
             }
         }
@@ -113,6 +118,78 @@ public sealed partial class GameServer
         if (_companionRelayLogged<=60)
             _log.Write($"DIAG companion-relay-reply peer={me} replies={replies.Count} bootstrap={(bootstrap?1:0)}");
         return true;
+    }
+
+
+    // Peer opcode 0 body: slot, subtype, state, u16. Body is rotated/XORed
+    // with the client key (rot 5, xor 0xAD). Checksum is the client's CRC.
+    private static void RewriteCompanionBootstrapBody(byte[] reply, byte slot)
+    {
+        if (reply.Length < 34) return;
+        Span<byte> body = reply.AsSpan(29, 5);
+        Span<byte> plain = stackalloc byte[5];
+        for (int i = 0; i < 5; i++)
+            plain[i] = (byte)(Rol8(body[i], 5) ^ 0xAD);
+        plain[0] = slot;
+        plain[1] = 1;
+        if (plain[2] == 2) plain[2] = 1;
+        for (int i = 0; i < 5; i++)
+            body[i] = Ror8((byte)(plain[i] ^ 0xAD), 5);
+        BinaryPrimitives.WriteUInt32LittleEndian(reply.AsSpan(25), CompanionPeerCrc(plain));
+    }
+
+    private static byte Rol8(byte value, int count)
+    {
+        count &= 7;
+        return count == 0 ? value : (byte)((value << count) | (value >> (8 - count)));
+    }
+
+    private static byte Ror8(byte value, int count)
+    {
+        count &= 7;
+        return count == 0 ? value : (byte)((value >> count) | (value << (8 - count)));
+    }
+
+    private static uint CompanionPeerCrc(ReadOnlySpan<byte> data)
+    {
+        uint[] table = CompanionCrcTable();
+        uint crc = 0xFFFFFFFFu;
+        foreach (byte b in data)
+        {
+            int sb = b < 128 ? b : b - 256;
+            crc = (crc >> 8) ^ table[(sb ^ (int)crc) & 0xFF];
+        }
+        return ~crc;
+    }
+
+    private static uint[]? _companionCrcTable;
+    private static uint[] CompanionCrcTable()
+    {
+        if (_companionCrcTable != null) return _companionCrcTable;
+        var table = new uint[256];
+        const uint polyA = 0x0D080109u;
+        const uint polyB = 0x40B09020u;
+        uint esi = 1;
+        uint r14 = 0x80;
+        while (true)
+        {
+            uint eax = (esi & 1) != 0 ? polyA + polyB : 0;
+            esi >>= 1;
+            uint ebp = r14 * 2;
+            esi ^= eax;
+            uint edi = 0;
+            while (true)
+            {
+                uint edx = table[edi] ^ esi;
+                table[(edi + r14) & 0xFF] = edx;
+                edi += ebp;
+                if (edi >= 0x100) break;
+            }
+            r14 >>= 1;
+            if (r14 == 0) break;
+        }
+        _companionCrcTable = table;
+        return table;
     }
 
     private static bool LinkField(JsonElement payload,string name,uint expected) =>

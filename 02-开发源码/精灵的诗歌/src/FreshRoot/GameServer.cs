@@ -1847,6 +1847,11 @@ public sealed partial class GameServer
             await UseAlicePerfumeAsync(stream,s,slot,instance,item.Count);
             return;
         }
+        if (item.ItemId==WardrobeWindowTicket)
+        {
+            await RefuseWardrobeTicketAsync(stream,s,slot,body);
+            return;
+        }
         if (AvatarCraftCatalog.Tool(item.ItemId) is {} nativeTool)
         {
             if (s.Phase!="Town" || !CharStore.AllowedBagPosition(s.Selected,item.ItemId,slot) ||
@@ -7495,7 +7500,7 @@ public sealed partial class GameServer
                 ? $"game unknown opcode={op} from={remote} account={s.Account ?? "-"} duelroom mode={s.DuelRoomMode} diff={s.DuelRoomDifficulty} body={Convert.ToHexString(body)} (no reply)"
                 // C1774 (118B) arrives in the guild-panel open sequence
                 // (339/352/140/1498/1774/1294); log its body to identify it.
-                : op==1774
+                : op==1774 || HoldsWardrobeTicket(s,body)
                 ? $"game unknown opcode={op} from={remote} account={s.Account ?? "-"} body={Convert.ToHexString(body)} (no reply)"
                 : $"game unknown opcode={op} from={remote} account={s.Account ?? "-"} body={body.Length} (no reply)");
 			break;

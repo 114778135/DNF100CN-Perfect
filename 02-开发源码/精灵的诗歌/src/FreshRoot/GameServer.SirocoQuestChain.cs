@@ -21,10 +21,20 @@ public sealed partial class GameServer {
     // 极昼 213 → 214 → 215。53501 退回已加载的 53480 时保留退层标志，
     // 复用原格以保留 scene_53501，避免重新执行开场 213 和清零动作。
     // N29 +2 负责层切换，+13 独立控制是否重建房间。未完成首载仍发全量。
-    bool whiteNightReturn = packet[2] == 2 && packet[0] == 2 && packet[1] == 2 &&
-        s.DungeonId == 24 && s.MapId == 53480 && s.ActiveDungeonRoute is { Quest:3204, Dungeon:24 };
-    if (packet[2] != 0 && !whiteNightReturn) return packet;
-    if (whiteNightReturn)
+    // 同一格由劇情層退回底層的任務都有這個問題，清單與 1.2 一致。
+    bool sceneReturn = packet[2] == 2 && s.ActiveDungeonRoute is {} route &&
+        route.Dungeon == s.DungeonId && route.Quest == s.SirocoChainQuest &&
+        (route.Quest,s.DungeonId,s.MapId,packet[0],packet[1]) is
+            (3204,24,53480,2,2) or                    // 213 -> 214 -> 215
+            (3214,26,53530,0,2) or                    // 221 -> 222
+            (3444,148,53654,3,2) or                   // 916 -> 917
+            (3599,96,76114,1,0) or                    // 2404 -> 2405 -> 2406
+            (12147,291100432,292106830,1,2) or        // 14045 -> 14023 -> 14024
+            (12165,100000006,292106929,4,2) or        // 14042 -> 14046 -> 14047
+            (12368,100000497,100001824,3,0);          // 13986 -> 13987
+    if (packet[2] != 0 && !sceneReturn) return packet;
+    // 首房一定先載入過底層才會進劇情層。非首房可能先進劇情層，仍須下方 C37 登記。
+    if (sceneReturn && s.MapId is 53480 or 53530)
     {
         // 不依賴 LoadedRooms 登記: 首房 C37 時序未登記時完整包會重建房間、
         // 重跑開場電影 213 無限循環。路由吻合即發 mode2/create0 快取包。

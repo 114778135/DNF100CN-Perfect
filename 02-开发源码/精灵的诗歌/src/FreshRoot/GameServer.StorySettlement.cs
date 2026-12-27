@@ -17,10 +17,22 @@ public sealed partial class GameServer
         s.DungeonId != CharStore.RevelationDungeon && !BladeSongDungeons.IsBladeSongDungeon(s.DungeonId) &&
         !AntonRaidCatalog.IsAntonRaidDungeon((int)s.DungeonId) && SpecialDungeons.Find(s.DungeonId) == null;
 
+    // 只替已击杀且服务端已开启结算的引导场次补交 C46。途中撤退不走此处。
+    private bool PendingGuideClear(GameSession s)
+    {
+        if (!s.SettlementStarted || s.SettlementPublished || s.Phase!="Dungeon" ||
+            s.DungeonEnteredAt==default || s.SpecialRunKind!=0 || !CurrentPlayer(s)) return false;
+        if (WatcherDungeons.Handles(s.DungeonId)) return !WatcherGuestPending(s) && WatcherDungeons.Won(s);
+        if (s.DungeonId!=CharStore.WisdomDungeon || s.MapId!=s.WisdomBossMap ||
+            !Packets.IsWisdomBossMap(s.MapId) || !s.KilledByMap.TryGetValue(s.MapId,out var killed)) return false;
+        int count=Packets.RoomMonsterCount(s.MapId);
+        return count>0 && Packets.ClearedEnemyCount(s.MapId,killed)>=count;
+    }
+
     private bool PendingClearOnExit(GameSession s) =>
         s.SettlementStarted && !s.SettlementPublished &&
         (WeddingVoyageWon(s) || s.EmpireFight?.Won(s)==true || s.Gathering?.Won(s)==true || s.ForestRun != null || s.GrowthRun != null || s.AccelerationRun != null || s.MiangRun != null ||
-         RubyFloor03.Find(s)?.Won(s)==true ||
+         PendingGuideClear(s) || RubyFloor03.Find(s)?.Won(s)==true ||
          s.Grief?.Won(s)==true ||
          s.Abaddon?.Won(s)==true ||
          s.Expedition?.Won(s)==true ||

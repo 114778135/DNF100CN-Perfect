@@ -4234,6 +4234,10 @@ public sealed partial class GameServer
 			await SendQuestSnapshotAsync(stream, s, s.Selected, Packets.ActiveQuestList(QuestCatalog.EffectiveAccepted(s.Selected, s.AcceptedQuests), s.Selected),
 			    "quest-active561", "quest-snapshot342");
 			await SendAsync(stream, s, 0, 21, Packets.QuestList(s.Selected?.Level ?? 1, s.Selected==null?Array.Empty<uint>():QuestCatalog.Available(s.Selected, Activities)), "quest-list21");
+            // 8734 的指引提到本版沒有的聊天指令；9758/9759 會直接傳送。
+            if (!alreadyAccepted31 && s.Phase=="Town" && noti is not (8734 or 9758 or 9759) &&
+                (MainStoryDirections(noti) ?? SideQuestDirections(s.Selected,noti,s) ?? AdditionalDungeonDirections(s.Selected,noti)) is { } directions)
+                await ActivityTextAsync(stream,s,directions);
 			await TryWorldTreeQuestTeleportAsync(stream,s,noti);
 			break;
 		}

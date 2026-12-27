@@ -99,6 +99,9 @@ public sealed partial class GameServer
             if (id is >=8753 and <=8776 && s.AcceptedQuests.Contains(id) &&
                 CharStore.QuestRemaining(before,id)==0)
                 await ActivityFeedbackAsync(stream,s,"巨龙的秘宝 · 任务奖励未能保存。请检查消耗品栏空位和道具锁后重新交付。");
+            if (CurrentPlayer(s) && s.Selected==before && s.AcceptedQuests.Contains(id) &&
+                DailyCollectionHint(before,id) is {} hint)
+                await ActivityFeedbackAsync(stream,s,hint);
             await ExplainStoryCostAsync(stream,s,id);
             return;
         }
@@ -221,6 +224,43 @@ public sealed partial class GameServer
             await PublishBagReceiptAsync(stream,s,"圣域降临",before,row,
                 item=>item==490026346 ? "Lv105史诗武器自选礼盒" : FestivalName(item));
         _log.Write($"DIAG quest-finish id={row.Id} quest={id} level={before.Level}->{row.Level} exp={result.Experience} goldDelta={CharStore.GetGold(row) - CharStore.GetGold(before)}");
+    }
+
+    // Daily [seeking] drops include locked stacks in their cap. C34 can
+    // only debit unlocked items, so an apparently full counter can be short.
+    private static string DailyCollectionHint(CharRow row,uint id)
+    {
+        if (id is not (2683 or 2901 or 2902 or 4099 or 4100 or 4111 or 4112 or
+                6053 or 6056 or 6059 or 8557 or 8714 or 10019) ||
+            !EpicQuests.IsDaily(id) || !CharStore.GetAcceptedQuests(row).Contains(id) ||
+            CharStore.GetCompletedQuests(row).Contains(id) || !QuestCatalog.CharacterEligible(row,id) ||
+            !QuestCatalog.RequirementsMet(row,id) || QuestCollectionDrops.Get(id) is not {} goal) return null;
+
+        // Names from stackable.chn.str, keyed by the actual requirement.
+        static string Name(long item) => item switch
+        {
+            3323 => "华丽的曲玉", 3329 => "普通的曲玉", 4730 => "紫色念气", 4731 => "金色念气",
+            10093920 => "艾格尼丝的精髓", 10093922 => "内尔贝的精髓", 10093923 => "厄伽勒的精髓",
+            10093973 => "玛特伽的精髓", 10094602 => "未精炼的念气结晶", 10157840 => "安徒恩的真皮",
+            10159407 => "机械王座的精髓", 10159408 => "超越之诺尔妮的时空石",
+            10159409 => "格拉古尔的时空石", 10159410 => "多米娜·海伊莉的时空石",
+            10159411 => "苏尔法娜的时空石", 10159412 => "蓝色魔女的时空石",
+            10306388 => "佧修派魔法球", 10306389 => "佧修派的机密文件", 10306390 => "誓卫者的戒指",
+            490014160 => "未解之力碎片", _ => null
+        };
+        var bag=CharStore.GetInventory(row);
+        var missing=new List<string>();
+        foreach (var (item,required) in QuestCollectionDrops.Required(goal))
+        {
+            if (Name(item) is not {} name || required<=0) return null;
+            long usable=QuestCollectionDrops.Held(row,item);
+            if (usable>=required) continue;
+            long locked=bag.Where(i=>i.ItemId==item).Sum(i=>i.Count)-usable;
+            missing.Add($"{name} ×{required-usable}"+(locked>0 ? $"（背包中有 {locked} 个已锁定）" : ""));
+        }
+        if (missing.Count>0) return "日常交付 · 还需未锁定的"+string.Join("、",missing)+"。";
+        return CharStore.QuestRemaining(row,id)==0
+            ? "日常交付 · 材料已齐，交付未完成。请检查背包空位和道具锁后重试。" : null;
     }
 
     private async Task SendQuestInventoryChangesAsync(Stream stream, GameSession s, CharRow before, CharRow row)

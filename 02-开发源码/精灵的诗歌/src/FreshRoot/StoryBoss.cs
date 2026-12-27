@@ -52,6 +52,12 @@ internal sealed record StoryBoss(uint Dungeon,uint Map,ushort Actor,uint Code)
         s.KilledByMap.TryGetValue(s.MapId,out var previous) && previous.Contains(trigger) &&
         Packets.BaseRoomMonsters(s.MapId).Any(m=>m.Item1==trigger && m.Item2==code);
 
+    // 同一首領會在戰鬥層和死亡劇情層各回報一次。第二次不再給擊殺、經驗和掉落；
+    // 只收到最後一次時照常給。
+    private static bool PriorBoss(GameSession s,uint map,ushort actor,uint code) =>
+        s.KilledByMap.TryGetValue(map,out var dead) && dead.Contains(actor) &&
+        Packets.BaseRoomMonsters(map).Any(m=>m.Item1==actor && m.Item2==code && m.Item4==3);
+
     // Only placements whose final CMT destruction explicitly has IS REWARD 0.
     // They still take part in the scene, room clear and duplicate suppression.
     internal static bool NoReward(GameSession s,uint actor) =>
@@ -62,6 +68,14 @@ internal sealed record StoryBoss(uint Dungeon,uint Map,ushort Actor,uint Code)
             (3204,24,53486,456) => true,
             (3206,25,53500,456) => true,
             (3243,35,91428,448) => true,
+            (3275,239,70171,437) => PriorBoss(s,70168,436,70150),    // 425 -> 426
+            (3465,159,70352,461) => PriorBoss(s,70311,460,70177),    // 2011 -> 2012
+            (3468,160,70353,449) => PriorBoss(s,70338,448,70185),    // 2016 -> 2017
+            (3508,165,91699,444) => PriorBoss(s,91697,443,70160),    // 2140 -> 2141 -> 2142
+            (3581,91,70078,415) => PriorBoss(s,70077,414,70136),     // 2447 -> 2448
+            (3851,193,70486,460) => PriorBoss(s,70458,459,70218),    // 2704 -> 2705 -> 2706
+            (3864,194,70530,472) => PriorBoss(s,70528,471,70205),    // 2715 -> 2716
+            (3984,312,76989,463) => PriorBoss(s,76979,461,74652),    // 2843 -> ACT destroy
             // Nested GROUP INFO members and confirmed die-cinematic targets.
             // Skasa's opening uses the entire group. The last room keeps its parent.
             (3327,45,92171,402 or 407 or 408 or 409) => true,  // CMT 544

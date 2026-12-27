@@ -20,14 +20,14 @@ public sealed class ChannelTable
 	{
 		1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u, 99u,
 		100u, 101u, 111u, 103u, 104u, 105u, 106u, 107u, 108u, 110u,
-		102u, 112u, 115u, 114u, 113u, 109u
+		102u, 112u, 115u, 114u, 113u, 109u, 112u
 	};
 
 	private static readonly HashSet<int> SpecialTypes = new HashSet<int> { 8, 13, 23, 45, 50, 63, 67, 68, 69, 71, 72, 73, 74, 75, 76, 78 };
 
 	private const string Group111Block = "[server]\n111\n1 `魔界大战` 54 `[evildom_war]` 0 0 0 0 0 0 0 0 0 0 0 `Lv.95~100`\n[/server]\n";
 
-	private const string EvildomDungeonLine = "`[evildom_war]` `魔界大战` 5416 5417 5418 5419 5420 5421 5422 5423 5424 5425 5426 5427 5436 5437 5438 5439 5440 5441 100002670 100002671 100002672 100002673 100002674 100002675";
+	private const string EvildomDungeonLine = "`[evildom_war]` `魔界大战` 5416 5417 5418 5419 5420 5421 5422 5423 5424 5425 5426 5427 5436 5437 5438 5439 5440 5441 100000225 100000226 100000227 100000228 100000229 100000230 100002670 100002671 100002672 100002673 100002674 100002675";
 
 	public string ScriptText { get; }
 
@@ -39,6 +39,10 @@ public sealed class ChannelTable
 
 	public IReadOnlyList<uint> GroupOrder { get; }
 
+	private readonly record struct DirectoryGroup(uint Id, ChanEndpoint[] Entries);
+	private readonly (DirectoryGroup[] Groups, int ByteCount) _directory;
+	private readonly Dictionary<int, ChanEndpoint>? _uniquePorts;
+
 	// 仅在监听成功后生成本次会话的频道表。列表和进图路由共用相同的实际端口。
 	internal ChannelTable(ChannelTable source, IReadOnlyDictionary<int, int> moved)
 	{
@@ -47,7 +51,9 @@ public sealed class ChannelTable
 		GroupOrder = source.GroupOrder;
 		ChanEndpoint Bind(ChanEndpoint e) => moved.TryGetValue(e.Port, out int port) ? e with { Port = port } : e;
 		Endpoints = source.Endpoints.Select(Bind).ToArray();
+		_uniquePorts = IndexPorts(Endpoints);
 		DirectoryEndpoints = source.DirectoryEndpoints.Select(Bind).ToArray();
+		_directory = PrepareDirectory();
 	}
 
 	public ChannelTable(string scriptText,bool includeNeo=false)
@@ -110,6 +116,15 @@ public sealed class ChannelTable
             Enumerable.Range(100000531,9),"Lv.100~100");
         text = WithRaidChannel(text,112,23,"安徒恩攻坚战","anton",
             Enumerable.Range(210,7).Concat(Enumerable.Range(218,7)),"Lv.100~100");
+        // CN100 0237899B searches by Type 39. Group 118 is a local slot only.
+        // Do not replace any configured server, channel or dungeon definition.
+        if (!Regex.IsMatch(text,@"\[server\]\s*118\s*\r?\n",RegexOptions.IgnoreCase) &&
+            !Regex.IsMatch(text,@"(?m)^\s*\d+\s+`[^`]+`\s+39\s+") &&
+            !text.Contains("`[dtt]`",StringComparison.OrdinalIgnoreCase))
+        {
+            text=text.TrimEnd()+"\n\n[dungeon]\n`[dtt]` `帝国竞技场` 320 336\n[/dungeon]\n"+
+                "\n[server]\n118\n1 `帝国竞技场` 39 `[dtt]` 0 0 0 0 0 0 0 0 0 0 0 `Lv.90~100`\n[/server]\n";
+        }
         // 00CFF670 按频道类型取精锐组。普通攻坚 67/76 不进入小队组 2。
         // 只给已存在的团本补独立入口，不改本机脚本或占用用户已定义的频道号。
         text = WithSquadChannel(text,113,67,68,"希洛克小队","siroco_squad",100000447,30);
@@ -190,15 +205,19 @@ public sealed class ChannelTable
 			list2.Add(new ChanEndpoint(item3, Assign(item3)));
 		}
 		foreach (ChanDef item4 in source.Where((ChanDef d) => SpecialTypes.Contains(d.Type) || d.Type==EmpireArenaCN.Channel || d.Group == 111 ||
+                         // 仅接受频道表实际配置的安徒恩攻坚端点；普通安徒恩地区仍走 22。
+                         d.Type == 23 && d.Group == 112 ||
 			includeNeo && d.Type==NeoDimensionCN.Channel && d.Dungeon=="[neo_dimension]"))
 		{
 			list2.Add(new ChanEndpoint(item4, Assign(item4)));
 		}
 		Endpoints = list2;
+		_uniquePorts = IndexPorts(Endpoints);
 		DirectoryEndpoints = list2.Where((ChanEndpoint e) => e.Def.Group != 98 && e.Def.Dungeon != "[stormpass]").ToArray();
 		GroupOrder = DirectoryGroupOrder.Where((uint g) => DirectoryEndpoints.Any((ChanEndpoint e) => e.Def.Group == g))
 			.Concat(DirectoryEndpoints.Where(e=>e.Def.Type is NeoDimensionCN.Channel or AeternaCN.Channel or EmpireArenaCN.Channel)
 				.Select(e=>e.Def.Group)).Distinct().ToArray();
+		_directory = PrepareDirectory();
 		int Assign(ChanDef c)
 		{
 			int result3;
@@ -363,7 +382,7 @@ public sealed class ChannelTable
 		}
 		Line("", "\n");
 		Line("[dungeon]", "\n");
-		Line("`[evildom_war]` `魔界大战` 5416 5417 5418 5419 5420 5421 5422 5423 5424 5425 5426 5427 5436 5437 5438 5439 5440 5441 100002670 100002671 100002672 100002673 100002674 100002675", "\n");
+		Line(EvildomDungeonLine, "\n");
 		Line("[/dungeon]", "\n");
 		Line("[server]", "\n");
 		Line("111", "\n");
@@ -377,20 +396,31 @@ public sealed class ChannelTable
 		}
 	}
 
+	// 使用实际监听端口，包括不在公开目录中的端点。改绑后的表独立建索引。
+	private static Dictionary<int, ChanEndpoint>? IndexPorts(IReadOnlyList<ChanEndpoint> endpoints)
+	{
+		var index = new Dictionary<int, ChanEndpoint>(endpoints.Count);
+		foreach (var endpoint in endpoints)
+			if (!index.TryAdd(endpoint.Port, endpoint)) return null;
+		return index;
+	}
+
+	internal ChanEndpoint? EndpointByPort(int port, bool requireSingle)
+	{
+		if (_uniquePorts != null) return _uniquePorts.GetValueOrDefault(port);
+		// 表内端口有重复时沿用两种旧查询：频道标签取首项，频道类型要求唯一。
+		return Scan(Endpoints, port, requireSingle);
+
+		static ChanEndpoint? Scan(IReadOnlyList<ChanEndpoint> endpoints, int port, bool single)
+			=> single ? endpoints.SingleOrDefault(e => e.Port == port) : endpoints.FirstOrDefault(e => e.Port == port);
+	}
+
 	public bool TryGetChannelByPort(int port, out uint group, out uint id)
 	{
-		group = 99;
-		id = 14;
-		foreach (ChanEndpoint endpoint in Endpoints)
-		{
-			if (endpoint.Port == port)
-			{
-				group = endpoint.Def.Group;
-				id = endpoint.Def.Id;
-				return true;
-			}
-		}
-		return false;
+		var endpoint = EndpointByPort(port, requireSingle: false);
+		group = endpoint?.Def.Group ?? 99u;
+		id = endpoint?.Def.Id ?? 14u;
+		return endpoint != null;
 	}
 
 	public static ChannelTable Load(string path, FileLog log,bool includeNeo=false)
@@ -408,22 +438,32 @@ public sealed class ChannelTable
 		return "[server]\n1\n1 `洛兰` 2 `[elven_guard]` 10 0 0 0 0 0 0 0 0 0 0 ``\n10 `格兰之森` 22 `[granfloris]` 5 0 0 0 0 0 0 0 0 0 0 `Lv.01~16`\n[/server]\n[dungeon]\n`[elven_guard]` `艾尔文防线` 1 2\n[/dungeon]\n";
 	}
 
+	// 只保存本表已确定的端点顺序与字节数。端口重绑后重建，地址和在线数按请求写入。
+	private (DirectoryGroup[] Groups, int ByteCount) PrepareDirectory()
+	{
+		var byGroup = DirectoryEndpoints.ToLookup(static e => e.Def.Group);
+		var groups = new DirectoryGroup[GroupOrder.Count];
+		int byteCount = 4; // 组数
+		for (int i = 0; i < groups.Length; i++)
+		{
+			uint group = GroupOrder[i];
+			var entries = byGroup[group].OrderBy(static e => e.Def.Id).ToArray();
+			groups[i] = new DirectoryGroup(group, entries);
+			// 组号和组内数量各 4 字节，每个端点为 20 + 4 + 4 + 32 + 4 字节。
+			byteCount += 8 + 64 * entries.Length;
+		}
+		return (groups, byteCount);
+	}
+
 	public byte[] BuildDirectoryPlain(string publicIp, Func<ChanDef, uint> online)
 	{
-		List<byte> list = new List<byte>();
-		uint[] array = GroupOrder.ToArray();
-		Wire.PutU32(list, (uint)array.Length);
-		uint[] array2 = array;
-		foreach (uint g in array2)
+		List<byte> list = new List<byte>(_directory.ByteCount);
+		Wire.PutU32(list, (uint)_directory.Groups.Length);
+		foreach (var group in _directory.Groups)
 		{
-			ChanEndpoint[] array3 = (from e in DirectoryEndpoints
-				where e.Def.Group == g
-				orderby e.Def.Id
-				select e).ToArray();
-			Wire.PutU32(list, g);
-			Wire.PutU32(list, (uint)array3.Length);
-			ChanEndpoint[] array4 = array3;
-			foreach (ChanEndpoint chanEndpoint in array4)
+			Wire.PutU32(list, group.Id);
+			Wire.PutU32(list, (uint)group.Entries.Length);
+			foreach (ChanEndpoint chanEndpoint in group.Entries)
 			{
 				Wire.PutFixed(list, "#ch." + chanEndpoint.Def.Id, 20);
 				Wire.PutU32(list, 500u);

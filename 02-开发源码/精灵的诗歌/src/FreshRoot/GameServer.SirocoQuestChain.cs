@@ -13,7 +13,7 @@ public sealed partial class GameServer {
 #endif
  {
     s.PendingRoom = null;
-    if (s.SpecialRunKind != 0 || s.DungeonId == 7115 || s.Expedition != null ||
+    if (s.SpecialRunKind != 0 || s.Expedition != null ||
         s.Land != null || s.Grave != null || s.SoulRush != null || s.ForestRun != null ||
         packet.Length < 23 || packet[13] != 1 ||
         BitConverter.ToUInt32(packet, 14) != s.MapId || s.MapId == 0)
@@ -252,6 +252,11 @@ public sealed partial class GameServer {
      (s.DarkRun is not {} dark || !DarkActive(s,dark) || !dark.CanMove(s,target))){
     await SendAsync(stream,s,1,45,Packets.Fail(20),"dark-room-denied45");return true;
   }
+  if(TimeRifts.Is(s.DungeonId) && (!TimeRifts.OnRoute(s) || s.PlayerDead ||
+     !TimeRifts.CanMove(s,layout,target) || !s.RiftVisit.MayLeave(s) ||
+     !await EnsureTimeRiftStoneSavedAsync(stream,s))){
+    await SendAsync(stream,s,1,45,Packets.Fail(20),"rift-denied45");return true;
+  }
   if(layout.Quest==0 && PalaceAndMines.Is(s.DungeonId) && !PalaceAndMines.CanMove(s,layout,target)){
     await SendAsync(stream,s,1,45,Packets.Fail(20),"palace-or-mine-room-denied45");return true;
   }
@@ -305,6 +310,10 @@ public sealed partial class GameServer {
   if(!StoryFullClear.CanMove(s,target.Id)){
     await SendAsync(stream,s,1,45,Packets.Fail(20),"story-full-clear-denied45");return true;
   }
+  if(GuildDungeonCN.Is(s.DungeonId) &&
+      (s.GuildVisit?.Matches(s)!=true || s.SettlementStarted || !GuildDungeonCN.CanMove(s,target.Id))){
+    await SendAsync(stream,s,1,45,Packets.Fail(20),"guild-room-denied45");return true;
+  }
   if(s.DungeonId==CharStore.HopeDungeon){
     var changed=s.Hope?.Advance(_store,s,target,DateTimeOffset.UtcNow);
     if(changed==null){
@@ -315,9 +324,8 @@ public sealed partial class GameServer {
       await SendAsync(stream,s,0,36,FatiguePacketFor(s),"hope-fatigue36");
     }
   }
-  if(GuildDungeonCN.Is(s.DungeonId) &&
-      (s.GuildVisit?.Matches(s)!=true || s.SettlementStarted || !GuildDungeonCN.CanMove(s,target.Id))){
-    await SendAsync(stream,s,1,45,Packets.Fail(20),"guild-room-denied45");return true;
+  if(s.DungeonId==WeeklyRift.Dungeon && (!BastetActive(s) || !WeeklyRift.CanMove(s,target))){
+    await SendAsync(stream,s,1,45,Packets.Fail(20),"bastet-room-denied45");return true;
   }
   if(s.DungeonId==CharStore.RevelationDungeon && !Revelation.CanMove(s,target)){
     await SendAsync(stream,s,1,45,Packets.Fail(20),"revelation-room-denied45");return true;
@@ -326,14 +334,18 @@ public sealed partial class GameServer {
     await SendAsync(stream,s,1,45,Packets.Fail(20),"watcher-room-denied45");return true;
   }
   s.MapId=target.Id;s.Room=Array.IndexOf(layout.Rooms,target);s.RoomKills.Clear();
-  // 結算可能早於最後一次劇情換層，N29 與 C37 之間的 C46 或直接回城仍屬於這場通關。
+  // The clear can precede the final cutscene swap. A C46 or direct
+  // return between N29 and C37 still belongs to that same clear.
   if(!storyWon || !SirocoQuestChain.IsEndRoom(layout,target.Id))s.Phase="DungeonSelect";
   s.KilledByMap.TryGetValue(target.Id,out var killed);
-  var packet=GuildDungeonCN.Is(s.DungeonId) ? GuildDungeonCN.Map(s,target.Id,killed) : s.Expedition is {} expedition ? expedition.Map(s) : ruby03!=null ? ruby03.Map(target.Id,killed) : WatcherDungeons.Handles(s.DungeonId) ? WatcherRoomWithGuest(s,target.Id,killed) :
+  var packet=GuildDungeonCN.Is(s.DungeonId) ? GuildDungeonCN.Map(s,target.Id,killed) :
+    s.DungeonId==WeeklyRift.Dungeon ? WeeklyRift.Map(s,killed) : s.Expedition is {} expedition ? expedition.Map(s) : ruby03!=null ? ruby03.Map(target.Id,killed) : WatcherDungeons.Handles(s.DungeonId) ? WatcherRoomWithGuest(s,target.Id,killed) :
     layout.Quest==0 && transition==0 && s.DungeonId is (100000180u or 100000181u)
       ? await AssembleKnightVisitorAsync(s,target.Id,killed,()=>Packets.StartMap(target.Id,523124044u,killed))
       : Packets.StartMap(target.Id,523124044u,killed);
-  if(EmpireArenaCN.Dungeon(layout.Dungeon) || layout.Dungeon==GatheringRun.Dungeon || layout.Quest!=0 || DarkDimensionCN.Selectable(layout.Dungeon) || StormLane.Is(layout.Dungeon) || PalaceAndMines.Is(layout.Dungeon)){packet[0]=target.X;packet[1]=target.Y;}
+  if(EmpireArenaCN.Dungeon(layout.Dungeon) || layout.Dungeon==GatheringRun.Dungeon || layout.Quest!=0 || DarkDimensionCN.Selectable(layout.Dungeon) || StormLane.Is(layout.Dungeon) || PalaceAndMines.Is(layout.Dungeon) ||
+     (layout.Dungeon==77 && Packets.ManualHellGrid(layout)!=null &&
+      Packets.ReusedOrdinaryCell(layout.Dungeon,target.X,target.Y)==target.Id)){packet[0]=target.X;packet[1]=target.Y;}
   packet[2]=transition;
   await SendAsync(stream,s,1,45,new byte[]{1},"siroco-chain-move45");await SendAsync(stream,s,0,29,RoomVisitPacket(s,packet),"siroco-chain-map29");return true;
  }

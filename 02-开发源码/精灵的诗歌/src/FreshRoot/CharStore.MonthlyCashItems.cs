@@ -62,7 +62,10 @@ public sealed partial class CharStore
 
     // 106044 actually gives the permanent 490706390. Do not treat it
     // as the similarly named monthly item 490710135.
-    internal static bool MonthlyCashItem(long item) => item is 490710134 or 490710136
+    // The adventure chest, book and adjustment box have [fatiguetime monthly delete].
+    // Do not add them to the cash purchase restriction list.
+    internal static bool MonthlyCashItem(long item) => item is 10319286 or 10319311 or
+        EquipmentAdjustments.AdventureMaster or 490708084 or 490710134 or 490710136
         or >=490710138 and <=490710145 or >=490710148 and <=490710153;
     private const string MonthBagKey="cash_item_inventory_month";
     private const string MonthCargoKey="cash_item_cargo_month";
@@ -107,29 +110,30 @@ public sealed partial class CharStore
 
     internal CharRow? UseMonthlySupply(CharRow row,ushort slot,long item)
     {
-        string started=CashShopMonth(DateTimeOffset.UtcNow);
-        if (item is not (490710140 or 490710150 or 490710153) ||
+        var debitStarted=DateTimeOffset.UtcNow;
+        string started=CashShopMonth(debitStarted);
+        if (item is not (490710150 or 490710153) ||
             row.Level<1 || !AllowedBagPosition(row,item,slot)) return null;
         var root=PrepareBagRemoval(row,[(0u,slot,item,1L)],out var inv);
         if (root==null || !MonthlyMachineCurrent(row)) return null;
-        if (item==490710140)
-        {
-            // [levelUpByTable] 1 85 95. Neither the level action nor
-            // opening its package should grant or complete any quests.
-            ulong exp=TotalExpForLevel(95);
-            if (row.Level>85 || GetExp(row)>=exp) return null;
-            string next=WithExpAndLevel(WithInventory(root.ToJsonString(),inv),exp,95);
-            return started==CashShopMonth(DateTimeOffset.UtcNow) ? CommitCharacterState(row,next,95) : null;
-        }
-        long now=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        if ((root["potion_cooldowns"] ??= new JsonObject()) is not JsonObject timers) return null;
-        string group=item==490710150 ? "351" : "352";
-        if (timers[group]!=null && (timers[group] is not JsonValue stamp ||
-            !stamp.TryGetValue<long>(out long until) || until>now)) return null;
-        timers[group]=now+1_800_000;
-        root[item==490710150 ? ReinforceSecret : AmpSecret]=now+1_800_000;
-        string state=WithInventory(root.ToJsonString(),inv);
+        if (!ApplyCraftSecret(root,item,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())) return null;
+        if (WriteDebitedInventory(row,root,inv,debitStarted) is not {} state) return null;
         return started==CashShopMonth(DateTimeOffset.UtcNow) ? CommitCharacterState(row,state) : null;
+    }
+
+    // The guild and monthly versions name the same groups, duration and effect.
+    // Mutate only the staged character. Each caller commits its own debit.
+    private static bool ApplyCraftSecret(JsonObject root,long item,long now)
+    {
+        if (item is not (490710150 or 490710153) && !GuildCN.CraftSecret(item)) return false;
+        if ((root["potion_cooldowns"] ??= new JsonObject()) is not JsonObject timers) return false;
+        bool reinforcement=item is 490710150 or 490001533;
+        string group=reinforcement ? "351" : "352";
+        if (timers[group]!=null && (timers[group] is not JsonValue stamp ||
+            !stamp.TryGetValue<long>(out long until) || until>now)) return false;
+        timers[group]=now+1_800_000;
+        root[reinforcement ? ReinforceSecret : AmpSecret]=now+1_800_000;
+        return true;
     }
 }
 
@@ -138,8 +142,7 @@ public sealed partial class GameServer
     private async Task UseMonthlySupplyAsync(Stream stream,GameSession s,ushort slot,uint instance,long item)
     {
         var before=s.Selected;
-        bool place=item==490710140 ? s.Town==38 && s.Area==1 :
-            s.SpecialRunKind==0 && s.SpecialRunPartyId==0 && !IsAnyRaidChannel(s);
+        bool place=s.SpecialRunKind==0 && s.SpecialRunPartyId==0 && !IsAnyRaidChannel(s);
         var after=before!=null && place && CurrentPlayer(s) && s.Phase=="Town"
             ? _store.UseMonthlySupply(before,slot,item) : null;
         if (before==null || after==null)
@@ -155,11 +158,6 @@ public sealed partial class GameServer
         Wire.PutU32(ack,(uint)item);
         await SendAsync(stream,s,1,44,ack.ToArray(),"monthly-supply44");
         await SendCraftChangesAsync(stream,s,before);
-        if (after.Level!=before.Level)
-        {
-            await SendAdventureLevelAsync(stream,s);
-            await UpdateAdventureProgressAsync(stream,s);
-        }
     }
 
     // 宇尤的黄金成长胶囊 490710140 是 [jumping lv]：右键走 C507

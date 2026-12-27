@@ -171,7 +171,8 @@ public sealed partial class CharStore
             }
             return new AdventureProfile(_file.AdventureGroups.GetValueOrDefault(account) ?? "",
                 since, TeamProgress(state, rows), members, collection, rows.Length,
-                state.LoginDay, state.LoginDays, state.Purchases ?? new Dictionary<int,int>(), state.Record, levels);
+                state.LoginDay, state.LoginDays, state.Purchases ?? new Dictionary<int,int>(), state.Record,
+                levels, best);
         }
     }
 
@@ -187,6 +188,7 @@ public sealed partial class CharStore
             TreeQuests = old.TreeQuests | GetCompletedQuests(row).Distinct().Sum(WorldTreeStory.Flag),
             SanctuaryQuests = old.SanctuaryQuests | GetCompletedQuests(row).Distinct().Sum(Sanctuary.Flag),
             NeoQuests = old.NeoQuests | GetCompletedQuests(row).Distinct().Sum(NeoDimensionCN.QuestBit),
+            RetiredWeeklyIntros = old.RetiredWeeklyIntros | GetCompletedQuests(row).Distinct().Sum(WeeklyIntroFlag),
             MasteryByCharacter = mastery };
     }
 

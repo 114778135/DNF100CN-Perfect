@@ -201,20 +201,6 @@ public static class Wire
 		}
 	}
 
-	private static byte[] BinaryPrimitivesToBytesU16(ushort v)
-	{
-		byte[] array = new byte[2];
-		BinaryPrimitives.WriteUInt16LittleEndian(array, v);
-		return array;
-	}
-
-	private static byte[] BinaryPrimitivesToBytesU32(uint v)
-	{
-		byte[] array = new byte[4];
-		BinaryPrimitives.WriteUInt32LittleEndian(array, v);
-		return array;
-	}
-
 	public static ushort ReadU16(byte[] b, ref int off)
 	{
 		ushort result = BinaryPrimitives.ReadUInt16LittleEndian(b.AsSpan(off));

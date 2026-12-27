@@ -39,6 +39,7 @@ public sealed partial class CharStore {
    var saved=AdventureData(account);
    return new uint[]{9758,9759}.Where(id=>(saved.TreeQuests&WorldTreeStory.Flag(id))!=0)
       .Concat(NeoDimensionCN.Quests.Where(id=>(saved.NeoQuests&NeoDimensionCN.QuestBit(id))!=0))
+      .Concat(new uint[]{8709,8710,8734}.Where(id=>(saved.RetiredWeeklyIntros&WeeklyIntroFlag(id))!=0))
       .Concat(Sanctuary.Quests.Where(id=>(saved.SanctuaryQuests&Sanctuary.Flag(id))!=0)).ToArray();
   }
  }

@@ -67,7 +67,7 @@ public sealed partial class GameServer
                         break;
                     }
             if (refreshRentals)
-                await SendAsync(stream,s,0,13,Packets.WornSnapshot13(updated),"pcroom-daily-worn13");
+                await SendAsync(stream,s,0,14,Packets.WornSnapshot14(updated),"pcroom-daily-worn14");
             if (refreshRentals || updated.StateJson.Contains("\"pc_room_inventory_day\"",StringComparison.Ordinal) ||
                 updated.StateJson.Contains("\"special_item_inventory_week\"",StringComparison.Ordinal))
                 await SendAsync(stream,s,0,13,Packets.ItemMain13Town((uint)Math.Max(0,CharStore.GetGold(updated)),

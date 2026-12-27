@@ -21,9 +21,9 @@ public sealed partial class CharStore
     }
 
     internal static bool SeparateCopies(long item) => item > 0 &&
-        (CategoryRange(item).Start == 9 || item is HopeShops.GoldenBox or NeoDimensionCN.CareerBook ||
+        (CategoryRange(item).Start == 9 || item is 10014910 or HopeShops.GoldenBox or NeoDimensionCN.CareerBook ||
             SpecialSingle(item) || AeternaCN.OutfitBox(item) || ExpertJobs.IsTool(item) ||
-            CompletionTickets.Single(item) || AdventureRules.Product(item) != null);
+            CompletionTickets.Single(item) || item is 490704541 or 490705633 || AdventureRules.Product(item) != null);
 
     internal static bool AllowedBagPosition(CharRow row, long item, int slot)
     {
@@ -60,8 +60,15 @@ public sealed partial class CharStore
             : CommitCharacterState(row,state);
     }
 
+    // A cash-shop entry can be a voucher, a service or a tool. C44 alone
+    // does not establish that its effect was applied. Build the list once.
+    private static readonly Lazy<HashSet<long>> CashGoodsForUse = new(() =>
+        CashShopCatalog.Offers.Values.Select(offer => offer.Item).ToHashSet());
+
     internal CharRow? UseBagConsumable(CharRow row, ushort slot, long item, Dictionary<int,long> timers)
     {
+        // These guild items need a matching guild transaction before any debit.
+        if (GuildCN.ScrollDungeon(item)!=0 || GuildCN.Use44(item)) return null;
         // Old purchases do not retain the sale id identifying a 7/30 day
         // name card. Never discard one via the generic potion fallback.
         if (NameTagCard(item) || AvatarExpansionTarget(item)>0 || AvatarDyes.IsMaterial(item)) return null;
@@ -105,14 +112,23 @@ public sealed partial class CharStore
         if (SpecialSingle(item) || SpecialWeekly(item) || SpecialTicket(item) || ActivityResetCN.Box(item) ||
             item is 10317421 or 490705521) return null;
         if (RuneBook.Box(item)!=null || RuneGifts.Box(item)!=null || RepairTool(item) || item==KingContractBox || PremiumContracts.Rules.ContainsKey(item) || item is 2749134 or 2749505 or 2682205 or 2682206 or >=2681929 and <=2681934 or 2681927 or 2682006 or 10007846 ||
-            NeedsRaidAction(item) || RegularPotions.RequiresSeparateAction(item) || CompletionTickets.Protect(item) ||
+            NeedsRaidAction(item) || RegularPotions.RequiresSeparateAction(item) || CompletionTickets.Protect(item) || LevelCapsuleCN.RuleFor(item)!=null ||
             WeddingJarCN.IsJar(item) || // Only the C27 wedding jar transaction can spend this item.
             ReinforcementTickets.Protect(item) || LegacyJars.Handles(item) || LegacyJars.IsBead(item) ||
             NeoDimensionCN.Jar(item) || NeoDimensionCN.Tickets.ContainsKey(item) ||
             ExpertJobs.CraftBeads.Contains(item) || FatiguePotions.Handles(item) || item is 10320043 or 10325843) return null;
         RegularPotions.Items.TryGetValue(item, out var potion);
         potion ??= ExpertSupplies.Rule(item);
-        if (potion != null && (row.Level < potion.Level || !AllowedBagPosition(row,item,slot))) return null;
+        if (!AllowedBagPosition(row,item,slot) || potion != null && row.Level < potion.Level) return null;
+        // 490711012 has its own gated speed effect immediately after C44 commits.
+        // Keep dedicated cash goods and fixed-package rewards for their actual
+        // operation, even when an older copy is still on the consumables tab.
+        if (potion == null && item != 490711012 &&
+            (CashGoodsForUse.Value.Contains(item) || IsShopOwl(item) ||
+             item is 68 or 110 or 2660298 or 896 or 899 or 900 or 2681593 or 2683473 or
+                10002965 or 10007350 or 10007351 or 10008390 or 10013075 or 10015528 or
+                10088321 or 10089032 or 10089033 or 490700162 or 490700167 or 490700571 or
+                490708126 or 490709412)) return null;
         return RemoveBagItems(row,[(0u,slot,item,1L)],potion,timers);
     }
 
@@ -120,199 +136,10 @@ public sealed partial class CharStore
     // entire transaction once, including the price, receipt or source box.
     internal static bool PlaceInBag(CharRow row, Bag inv, long item, long count,
         out (int Slot, long Count, bool IsNew) result, bool quickFirst = false,
-        bool gear = false, bool emblem = false, long stoneEnd = 0)
+        bool gear = false, bool emblem = false, long stoneEnd = 0, long stackLimit = long.MaxValue)
     {
-        result = (-1,0,false);
-        if (item is <= 0 or >= uint.MaxValue || count <= 0 || count > StackCapacity(item) ||
-            IsRune(item) || IsTalisman(item)) return false;
-        var range = BagRange(row,item);
-        if (gear) range = (9,40 + GetExpansionExtraSlots(row));
-        if (emblem) range = (289,344);
-        bool single = gear || SeparateCopies(item);
-        if (item == 1)
-        {
-            long total = count;
-            foreach (var other in inv.Where(i => i.ItemId == item))
-            {
-                if (other.Count > int.MaxValue - total) return false;
-                total += other.Count;
-            }
-            inv.RemoveAll(i => i.ItemId == item);
-            inv.Add((1,1,total));
-            result = (1,total,false);
-            return true;
-        }
-        var root = JsonNode.Parse(row.StateJson)!.AsObject();
-        if (!single)
-        {
-            int at = inv.FindIndex(i => i.ItemId == item && i.Count <= StackCapacity(item) - count && !LockedForCraft(root,i.Slot) &&
-                (!SharedStone(item) || StoneEnd(root,i.Slot)==stoneEnd) &&
-                (i.Slot >= range.Start && i.Slot <= range.End ||
-                 range.Start == 65 && i.Slot is >= 3 and <= 8));
-            if (at >= 0)
-            {
-                var old = inv[at];
-                inv[at] = (old.Slot,item,old.Count+count);
-                result = (old.Slot,old.Count+count,false);
-                return true;
-            }
-        }
-        var used = inv.Select(i=>i.Slot).ToHashSet();
-        if (used.Count != inv.Count) return false;
-        for (int slot = range.Start; slot <= range.End; ++slot)
-            if (LockedForCraft(root,slot)) used.Add(slot);
-        bool quick = range.Start == 65;
-        if (quick)
-            for (int slot = 3; slot <= 8; ++slot)
-                if (LockedForCraft(root,slot)) used.Add(slot);
-        for (long i = 0; i < (single ? count : 1); ++i)
-        {
-            int slot = quick && quickFirst ? FirstFreeSlot(used,3,8) : -1;
-            if (slot < 0) slot = FirstFreeSlot(used,range.Start,range.End);
-            if (slot < 0 && quick && !quickFirst) slot = FirstFreeSlot(used,3,8);
-            if (slot < 0) return false;
-            used.Add(slot);
-            long amount = single ? 1 : count;
-            inv.Add((slot,item,amount));
-            if (i == 0) result = (slot,amount,true);
-        }
-        return true;
-    }
-
-    // Legacy worn data may be at a bare slot number in old characters.
-    // Rehome it only for an empty bag position, before filling that slot.
-    private static bool ClearBagPosition(JsonObject root, CharRow row, int slot, bool wasEmpty)
-    {
-        string key = slot.ToString();
-        foreach (string name in new[]{"unsealed","durability","equipment_craft","change_ability"})
-        {
-            if (root[name] == null) continue;
-            if (root[name] is not JsonObject map) return false;
-            if (map[key] == null) continue;
-            var old = map[key];
-            map.Remove(key);
-            if (wasEmpty && (name is "unsealed" or "durability") &&
-                map[(65536+slot).ToString()] == null && GetEquipment(row).Any(i=>i.EquipSlot==slot))
-                map[(65536+slot).ToString()] = old;
-        }
-        return true;
-    }
-
-    internal static string? WriteReceivedItems(CharRow row, string state, Bag inv)
-    {
-        var before = GetInventory(row);
-        if (inv.Select(i=>i.Slot).Distinct().Count() != inv.Count) return null;
-        var root = JsonNode.Parse(state)!.AsObject();
-        foreach (var item in inv)
-        {
-            if (before.Any(old=>old.Slot==item.Slot && old.ItemId==item.ItemId)) continue;
-            if (!ClearBagPosition(root,row,item.Slot,!before.Any(o=>o.Slot==item.Slot))) return null;
-            int maximum = RepairCatalog.MaxDurability((int)item.ItemId);
-            if (maximum > 0)
-                (root["durability"] ??= new JsonObject())[item.Slot.ToString()] = maximum;
-            // All 111 CN100 rarity-7 entries have a custom mythology table.
-            // Draw once, when a new copy enters the bag. Rearrangement, cargo,
-            // inheritance and wearing transfer that copy's stored bytes.
-            if (item.Slot is >=9 and <=64 && EquipmentMetadata.Rarity(item.ItemId)==7)
-            {
-                if (item.Count!=1 || item.ItemId is <=0 or >uint.MaxValue ||
-                    MythConversion.Options((uint)item.ItemId) is not {} options) return null;
-                var craft=root["equipment_craft"] ??= new JsonObject();
-                if (craft is not JsonObject records) return null;
-                records[item.Slot.ToString()]=System.Text.Json.JsonSerializer.SerializeToNode(
-                    new CraftState(item.ItemId,Myth:options));
-            }
-        }
-        var output = WithInventory(root.ToJsonString(),inv);
-        return GetInventory(row with { StateJson=output }).OrderBy(i=>i.Slot)
-            .SequenceEqual(inv.OrderBy(i=>i.Slot)) ? output : null;
-    }
-
-    internal CharRow? DeleteBagItems(CharRow row,
-        IReadOnlyList<(uint Reason,int Slot,long TemplateId,long Count)> lines)
-        => RemoveBagItems(row,lines,null,null);
-
-    private static int FindUniqueBagSlot(Bag items, int slot)
-    {
-        int found = -1;
-        for (int i = 0; i < items.Count; ++i)
-        {
-            if (items[i].Slot != slot) continue;
-            if (found >= 0) return -1;
-            found = i;
-        }
-        return found;
-    }
-
-    private static JsonObject? PrepareBagRemoval(CharRow row,
-        IReadOnlyList<(uint Reason,int Slot,long TemplateId,long Count)> lines,out Bag inv)
-    {
-        inv = GetInventory(row);
-        var root = JsonNode.Parse(row.StateJson)!.AsObject();
-        var seen = new HashSet<int>();
-        foreach (var (_,slot,item,count) in lines)
-        {
-            if (slot is < 3 or > ushort.MaxValue || count is <= 0 or > int.MaxValue ||
-                !seen.Add(slot) || LockedForCraft(root,slot) || inv.Count(i=>i.Slot==slot)!=1 ||
-                slot is >=9 and <=64 && root["equipment_craft"]?[slot.ToString()]?[nameof(CraftState.Fusion)]!=null) return null;
-            int at = inv.FindIndex(i=>i.Slot==slot && i.ItemId==item && i.Count>=count);
-            if (at < 0) return null;
-            long remaining = inv[at].Count - count;
-            if (remaining > 0) inv[at] = (slot,item,remaining);
-            else
-            {
-                inv.RemoveAt(at);
-                if (!ClearBagPosition(root,row,slot,false)) return null;
-            }
-        }
-        if (lines.Count == 0) return null;
-        return root;
-    }
-
-    // Only the consumption path supplies a potion. A discard, sale, hand-in
-    // or recipe can remove the same item without advancing either title.
-    private CharRow? RemoveBagItems(CharRow row,
-        IReadOnlyList<(uint Reason,int Slot,long TemplateId,long Count)> lines,
-        RegularPotions.Potion? potion, Dictionary<int,long>? timers)
-    {
-        var root=PrepareBagRemoval(row,lines,out var inv);
-        if(root==null)return null;
-        long next = 0;
-        if (potion != null)
-        {
-            if (timers == null || lines.Count != 1 || lines[0].Count != 1) return null;
-            if (potion.Keep)
-            {
-                long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-                if ((root["potion_cooldowns"] ??= new JsonObject()) is not JsonObject kept) return null;
-                string key = potion.Key.ToString();
-                if (kept[key] != null && (kept[key] is not JsonValue value ||
-                    !value.TryGetValue<long>(out long until) || until > now)) return null;
-                kept[key] = now + potion.Delay;
-                // Do not infer a 3x reward from some other item sharing cooldown 99.
-                if (lines[0].TemplateId==SummerFruit.Elixir) root[SummerFruit.ExperienceKey]=now+potion.Delay;
-                if (lines[0].TemplateId==SummerFruit.EpicElixir)
-                {
-                    if (root[SummerFruit.EpicKey] is JsonValue previous &&
-                        (!previous.TryGetValue<long>(out var activeUntil) || activeUntil>now)) return null;
-                    root[SummerFruit.EpicKey]=now+potion.Delay;
-                }
-            }
-            else
-            {
-                long now = Environment.TickCount64;
-                if (timers.TryGetValue(potion.Key,out long until) && until > now) return null;
-                next = now + potion.Delay;
-            }
-            if (potion.Title != 0) TitleBook.Advance(row,root,potion.Title);
-            if (potion.Second != 0) TitleBook.Advance(row,root,potion.Second);
-        }
-        uint puppet=potion?.Key==100 && lines.Count==1 ? TitleBook.Puppet(lines[0].TemplateId) : 0;
-        if(puppet!=0) TitleBook.Advance(row,root,puppet);
-        var state=puppet==0 ? WithInventory(root.ToJsonString(),inv) : WriteReceivedItems(row,root.ToJsonString(),inv);
-        var saved = state==null ? null : CommitCharacterState(row,state);
-        if (saved != null && potion is { Keep: false, Delay: > 0 }) timers![potion.Key] = next;
-        return saved;
+        JsonObject? snapshot = null;
+        return PlaceInBagCore(row,inv,item,count,out result,ref snapshot,quickFirst,gear,emblem,stoneEnd,stackLimit);
     }
 
     // Only share the read-only lock and expiry snapshot within a batch for the same row.
@@ -389,4 +216,166 @@ public sealed partial class CharStore
         }
         return true;
     }
+
+    private static readonly string[] BagAttributeKeys =
+        { "unsealed", "durability", "equipment_craft", "change_ability" };
+
+    // Legacy worn data may be at a bare slot number in old characters.
+    // Rehome it only for an empty bag position, before filling that slot.
+    private static bool ClearBagPosition(JsonObject root, CharRow row, int slot, bool wasEmpty)
+    {
+        string key = slot.ToString();
+        foreach (string name in BagAttributeKeys)
+        {
+            var node = root[name];
+            if (node == null) continue;
+            if (node is not JsonObject map) return false;
+            var old = map[key];
+            if (old == null) continue;
+            map.Remove(key);
+            if (wasEmpty && (name is "unsealed" or "durability") &&
+                map[(65536+slot).ToString()] == null && GetEquipment(row).Any(i=>i.EquipSlot==slot))
+                map[(65536+slot).ToString()] = old;
+        }
+        return true;
+    }
+
+    internal static string? WriteReceivedItems(CharRow row, string state, Bag inv)
+    {
+        var before = GetInventory(row);
+        // Index the proposed bag, which must have unique slots. If a legacy
+        // slot has several old records, any matching item still wins.
+        var slots = new Dictionary<int,(int Index, bool Occupied, bool SameItem)>(inv.Count);
+        for (int i = 0; i < inv.Count; ++i)
+            if (!slots.TryAdd(inv[i].Slot, (i,false,false))) return null;
+        foreach (var old in before)
+            if (slots.TryGetValue(old.Slot, out var entry) && !entry.SameItem)
+                slots[old.Slot] = (entry.Index,true,inv[entry.Index].ItemId == old.ItemId);
+        var root = JsonNode.Parse(state)!.AsObject();
+        foreach (var item in inv)
+        {
+            var previous = slots[item.Slot];
+            if (previous.SameItem) continue;
+            if (!ClearBagPosition(root,row,item.Slot,!previous.Occupied)) return null;
+            int maximum = RepairCatalog.MaxDurability((int)item.ItemId);
+            if (maximum > 0)
+                (root["durability"] ??= new JsonObject())[item.Slot.ToString()] = maximum;
+            // All 111 CN100 rarity-7 entries have a custom mythology table.
+            // Draw once, when a new copy enters the bag. Rearrangement, cargo,
+            // inheritance and wearing transfer that copy's stored bytes.
+            if (item.Slot is >=9 and <=64 && EquipmentMetadata.Rarity(item.ItemId)==7)
+            {
+                if (item.Count!=1 || item.ItemId is <=0 or >uint.MaxValue ||
+                    MythConversion.Options((uint)item.ItemId) is not {} options) return null;
+                var craft=root["equipment_craft"] ??= new JsonObject();
+                if (craft is not JsonObject records) return null;
+                records[item.Slot.ToString()]=System.Text.Json.JsonSerializer.SerializeToNode(
+                    new CraftState(item.ItemId,Myth:options));
+            }
+        }
+        var output = WithInventory(root.ToJsonString(),inv);
+        // A slot must match exactly once, even after expiry and fixed-slot normalization.
+        foreach (var actual in GetInventory(row with { StateJson=output }))
+            if (!slots.Remove(actual.Slot, out var expected) || inv[expected.Index] != actual)
+                return null;
+        return slots.Count == 0 ? output : null;
+    }
+
+    internal CharRow? DeleteBagItems(CharRow row,
+        IReadOnlyList<(uint Reason,int Slot,long TemplateId,long Count)> lines)
+        => RemoveBagItems(row,lines,null,null);
+
+    private static int FindUniqueBagSlot(Bag items, int slot)
+    {
+        int found = -1;
+        for (int i = 0; i < items.Count; ++i)
+        {
+            if (items[i].Slot != slot) continue;
+            if (found >= 0) return -1;
+            found = i;
+        }
+        return found;
+    }
+
+    private static JsonObject? PrepareBagRemoval(CharRow row,
+        IReadOnlyList<(uint Reason,int Slot,long TemplateId,long Count)> lines,out Bag inv)
+    {
+        inv = GetInventory(row);
+        var root = JsonNode.Parse(row.StateJson)!.AsObject();
+        int firstSlot = -1;
+        HashSet<int>? seen = null;
+        foreach (var (_,slot,item,count) in lines)
+        {
+            if (slot is < 3 or > ushort.MaxValue || count is <= 0 or > int.MaxValue) return null;
+            if (firstSlot < 0) firstSlot = slot;
+            else
+            {
+                seen ??= new HashSet<int> { firstSlot };
+                if (!seen.Add(slot)) return null;
+            }
+            if (LockedForCraft(root,slot)) return null;
+            int at = FindUniqueBagSlot(inv,slot);
+            if (at < 0 || slot is >=9 and <=64 &&
+                root["equipment_craft"]?[slot.ToString()]?[nameof(CraftState.Fusion)]!=null) return null;
+            if (inv[at].ItemId != item || inv[at].Count < count) return null;
+            long remaining = inv[at].Count - count;
+            if (remaining > 0) inv[at] = (slot,item,remaining);
+            else
+            {
+                inv.RemoveAt(at);
+                if (!ClearBagPosition(root,row,slot,false)) return null;
+            }
+        }
+        if (lines.Count == 0) return null;
+        return root;
+    }
+
+    // Only the consumption path supplies a potion. A discard, sale, hand-in
+    // or recipe can remove the same item without advancing either title.
+    private CharRow? RemoveBagItems(CharRow row,
+        IReadOnlyList<(uint Reason,int Slot,long TemplateId,long Count)> lines,
+        RegularPotions.Potion? potion, Dictionary<int,long>? timers)
+    {
+        var started=DateTimeOffset.UtcNow;
+        var root=PrepareBagRemoval(row,lines,out var inv);
+        if(root==null)return null;
+        long next = 0;
+        if (potion != null)
+        {
+            if (timers == null || lines.Count != 1 || lines[0].Count != 1) return null;
+            if (potion.Keep)
+            {
+                long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                if ((root["potion_cooldowns"] ??= new JsonObject()) is not JsonObject kept) return null;
+                string key = potion.Key.ToString();
+                if (kept[key] != null && (kept[key] is not JsonValue value ||
+                    !value.TryGetValue<long>(out long until) || until > now)) return null;
+                kept[key] = now + potion.Delay;
+                // Do not infer a 3x reward from some other item sharing cooldown 99.
+                if (lines[0].TemplateId==SummerFruit.Elixir) root[SummerFruit.ExperienceKey]=now+potion.Delay;
+                if (lines[0].TemplateId==SummerFruit.EpicElixir)
+                {
+                    if (root[SummerFruit.EpicKey] is JsonValue previous &&
+                        (!previous.TryGetValue<long>(out var activeUntil) || activeUntil>now)) return null;
+                    root[SummerFruit.EpicKey]=now+potion.Delay;
+                }
+            }
+            else
+            {
+                long now = Environment.TickCount64;
+                if (timers.TryGetValue(potion.Key,out long until) && until > now) return null;
+                next = now + potion.Delay;
+            }
+            if (potion.Title != 0) TitleBook.Advance(row,root,potion.Title);
+            if (potion.Second != 0) TitleBook.Advance(row,root,potion.Second);
+        }
+        uint puppet=potion?.Key==100 && lines.Count==1 ? TitleBook.Puppet(lines[0].TemplateId) : 0;
+        if(puppet!=0) TitleBook.Advance(row,root,puppet);
+        var state=puppet==0 ? WriteDebitedInventory(row,root,inv,started) : WriteReceivedItems(row,root.ToJsonString(),inv);
+        if (state==null || puppet!=0 && CrossedBagExpiry(row,started,inv)) return null;
+        var saved=CommitCharacterState(row,state);
+        if (saved != null && potion is { Keep: false, Delay: > 0 }) timers![potion.Key] = next;
+        return saved;
+    }
+
 }

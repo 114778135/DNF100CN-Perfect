@@ -58,7 +58,7 @@ internal sealed partial class ModManager
         }
     }
 
-    // 窗口显示即准备，不等游戏开服。脚本和合包有更新时，先归还所有只读句柄。
+    // 首次主页状态发出后开始预读。脚本和合包有更新时，先归还所有只读句柄。
     internal Task WarmCatalogAsync()
     {
         lock (warmGate)
@@ -96,11 +96,28 @@ internal sealed partial class ModManager
         }
     }
 
+    // 发行入口只更新作品的资源副本，把需要重新合并的现用组合标为 0。
+    // 先核对当前已部署的组合。待启用、待停用、待移除都留给玩家原来的操作。
+    internal void RefreshInstalledScriptsForGm()
+    {
+        RequireIdle();
+        var before=Load();
+        if(before.AppliedPvfHash==null || before.TextLayout!=0)return;
+        log("首次打开 GM，正在更新当前已启用的游戏资料。");
+        PauseCatalogAsync().GetAwaiter().GetResult();
+        var next=before with {Revision=NewId()};
+        Deploy(before,next,[],ReadRepairs(),true);
+        var actual=Load();
+        if(actual.Revision!=next.Revision || NeedsTextRefresh(actual))
+            throw new IOException("更新后的游戏资料暂时无法核对，本次没有启动服务。");
+    }
+
     private const int PageSize=30;
 
     // 宝戒的临时战斗属性借用装备附魔格式，不能作为玩家物品寄出。
     // 只认本次打包的专用清单，避开同一段内其它作品或原版的物品。
     private const string JewelAttributes="elf-jewel-enchant-v1";
+    private const string JewelSkillAttributes="elf-jewel-skill-v1";
     private const string JewelWatcher="jewel-watcher-room-v1";
     private const string JewelCrow="jewel-crow-monster-v1";
     private const string JewelCrowEffect="jewel-crow-effect-v1";
@@ -108,7 +125,7 @@ internal sealed partial class ModManager
     {
         var ids=new HashSet<int>();
         var templates=RepairTemplates.Value;
-        foreach (var files in new[]{templates.Jewel.Files,templates.CrowEffect.Files})
+        foreach (var files in new[]{templates.Jewel.Files,templates.JewelSkills.Files,templates.CrowEffect.Files})
         {
             using var reader=new StringReader(new UTF8Encoding(false,true).GetString(files["merge/list/stackable.lst"]).TrimStart('\uFEFF'));
             while(reader.ReadLine() is {} raw)
@@ -143,7 +160,7 @@ internal sealed partial class ModManager
                 if(!installed.Contains(repair.Id)||!int.TryParse(repair.Key,out int id))continue;
                 if(id==2365&&!Includes("joust-lancelot"))continue;
                 if(id==4171&&!Includes("destiny-guidance"))continue;
-                if(id==4181&&(!Includes(JewelAttributes)||!Includes(JewelWatcher)||
+                if(id==4181&&(!Includes(JewelAttributes)||!Includes(JewelSkillAttributes)||!Includes(JewelWatcher)||
                     !Includes(JewelCrow)||!Includes(JewelCrowEffect)))continue;
                 ids.Add(id);
             }
@@ -187,52 +204,58 @@ internal sealed partial class ModManager
         catch {file.Dispose();throw;}
     }
 
+    // 只做候选匹配，不改物品名、原表键和寄送身份。GB2312 一级字按拼音排列，
+    // 二级字和扩展字没有同一顺序，不能按这个表猜读音。
     private static readonly Lazy<char[]> CatalogHanInitials = new(() =>
     {
-        const string first = "啊芭擦搭蛾发噶哈击喀垃妈拿哦啪期然撒塌挖昔压匝";
-        const string letters = "ABCDEFGHJKLMNOPQRSTWXYZ";
-        var gbk = CodePagesEncodingProvider.Instance.GetEncoding(936);
-        if (gbk == null) return Array.Empty<char>();
-        var bytes = new byte[3755 * 2];
-        for (int i = 0; i < bytes.Length / 2; i++)
+        const string first="啊芭擦搭蛾发噶哈击喀垃妈拿哦啪期然撒塌挖昔压匝";
+        const string letters="ABCDEFGHJKLMNOPQRSTWXYZ";
+        var gbk=CodePagesEncodingProvider.Instance.GetEncoding(936);
+        if(gbk==null)return Array.Empty<char>();
+        // 只取 B0A1 到 D7F9 的 3755 个一级汉字，每区 94 个。
+        var bytes=new byte[3755*2];
+        for(int i=0;i<bytes.Length/2;i++)
         {
-            bytes[2 * i] = (byte)(0xB0 + i / 94);
-            bytes[2 * i + 1] = (byte)(0xA1 + i % 94);
+            bytes[2*i]=(byte)(0xB0+i/94);
+            bytes[2*i+1]=(byte)(0xA1+i%94);
         }
-        var map = new char[0xA000 - 0x4E00];
-        int group = -1;
-        foreach (char c in gbk.GetString(bytes))
+        var map=new char[0xA000-0x4E00];
+        int group=-1;
+        foreach(char c in gbk.GetString(bytes))
         {
-            if (group + 1 < first.Length && c == first[group + 1]) group++;
-            if (group < 0 || c is < '一' or > '鿿') return Array.Empty<char>();
-            map[c - 0x4E00] = letters[group];
+            if(group+1<first.Length && c==first[group+1])group++;
+            if(group<0 || c is <'\u4E00' or >'\u9FFF')return Array.Empty<char>();
+            map[c-0x4E00]=letters[group];
         }
-        return group == letters.Length - 1 ? map : Array.Empty<char>();
+        return group==letters.Length-1 ? map : Array.Empty<char>();
     });
 
-    private static int RankCatalogInitials(string name, string query, char[] map)
+    // 输入连续字母时，原名优先，再找汉字首拼或英文单词首字母。
+    // 不给目录逐条挂一份缩写，也不让未知字、数字两侧的首字母拼在一起。
+    private static int RankCatalogInitials(string name,string query,char[] map)
     {
-        int matched = 0, start = 0;
-        for (int i = 0; i < name.Length; i++)
+        int matched=0,start=0;
+        for(int i=0;i<name.Length;i++)
         {
-            char c = name[i], initial;
-            if (char.IsAsciiLetter(c))
+            char c=name[i],initial;
+            if(char.IsAsciiLetter(c))
             {
-                if (i > 0 && char.IsAsciiLetter(name[i - 1]) &&
-                    !(char.IsAsciiLetterLower(name[i - 1]) && char.IsAsciiLetterUpper(c))) continue;
-                initial = char.ToUpperInvariant(c);
+                if(i>0 && char.IsAsciiLetter(name[i-1]) &&
+                   !(char.IsAsciiLetterLower(name[i-1]) && char.IsAsciiLetterUpper(c)))continue;
+                initial=char.ToUpperInvariant(c);
             }
-            else if (char.IsWhiteSpace(c) || char.IsPunctuation(c)) continue;
-            else initial = (uint)(c - 0x4E00) < (uint)map.Length ? map[c - 0x4E00] : ' ';
-            if (initial == query[matched])
+            else if(char.IsWhiteSpace(c) || char.IsPunctuation(c))continue;
+            else initial=(uint)(c-0x4E00)<(uint)map.Length ? map[c-0x4E00] : '\0';
+            if(initial==query[matched])
             {
-                if (matched == 0) start = i;
-                if (++matched == query.Length) return start == 0 ? 5 : 6;
+                if(matched==0)start=i;
+                if(++matched==query.Length)return start==0 ? 5 : 6;
             }
-            else if (matched != 0)
+            else if(matched!=0)
             {
-                i = start;
-                matched = 0;
+                // 从上次首字母的下一个字重新找，保留重叠的命中。
+                i=start;
+                matched=0;
             }
         }
         return -1;

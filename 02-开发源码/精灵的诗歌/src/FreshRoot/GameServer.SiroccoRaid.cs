@@ -54,7 +54,7 @@ public sealed partial class GameServer
                 long left = RaidAdmission.CountTickets(p.Selected,true);
                 await SendAsync(p.Stream, p, 0, 585, SiroccoRun.CostPacket((ushort)p.Selected.Id, true, left), "sirocco-start-cost599");
                 await SendAsync(p.Stream, p, 0, 581, Array.Empty<byte>(), "sirocco-start-prepare595");
-                await SendAsync(p.Stream, p, 0, 583, run.TimerPacket(now), "sirocco-start-timer597");
+                if (ackOp!=658) await PublishRaidBoardAsync(p,now);
                 await SendDungeonCountsAsync(p.Stream, p);
             }
             return true;
@@ -77,7 +77,7 @@ public sealed partial class GameServer
         // 跨小隊同步：整團收到狀態/計時/看板，不只清圖小隊。
         if (s.Anton != null) await BroadcastRaidProgressAsync(s, s.DungeonId);
         else foreach (var member in SpecialMembers(s))
-            await SendAsync(member.Stream, member, 0, 583, s.Sirocco.TimerPacket(now), "sirocco-clear-timer597");
+            await PublishRaidBoardAsync(member,now);
     }
 
     // CN100 phase rewards. Only prepare a card after a real phase transition.

@@ -40,7 +40,7 @@ public sealed partial class GameServer {
     long left = RaidAdmission.CountTickets(p.Selected,false);
     await SendAsync(p.Stream, p, 0, 585, OzmaRun.CostPacket((ushort)p.Selected.Id, true, left), "ozma-start-cost599");
     await SendAsync(p.Stream, p, 0, 581, Array.Empty<byte>(), "ozma-start-prepare595");
-    await SendAsync(p.Stream, p, 0, 583, run.TimerPacket(now), "ozma-start-timer597");
+    if (ackOp!=658) await PublishRaidBoardAsync(p,now);
     await PublishSanityAsync(run,p);
     await SendDungeonCountsAsync(p.Stream, p);
    }
@@ -63,7 +63,7 @@ public sealed partial class GameServer {
   else await OzmaRecoveryClearAsync(s,run,now);
   _log.Write($"DIAG ozma-clear id={s.Selected?.Id} raid={run.Id} dungeon={s.DungeonId} phase={run.Phase} break={run.InBreak} chaos={run.ChaosLevel} cleared=[{string.Join(",", run.Cleared)}] unlocked=[{string.Join(",", run.Unlocked)}]");
   if (s.Anton != null) await BroadcastRaidProgressAsync(s, s.DungeonId);
-  else foreach (var member in SpecialMembers(s)) await SendAsync(member.Stream, member, 0, 583, run.TimerPacket(now), "ozma-clear-timer597");
+  else foreach (var member in SpecialMembers(s)) await PublishRaidBoardAsync(member,now);
  }
  // CN100 phase rewards. Keep manual card selection and send the actual primary prize.
  private CharRow GrantOzmaLoot(GameSession s) {

@@ -12,6 +12,7 @@ public sealed partial class GameServer
             session.Account != row.AccountId) return;
         ushort Raw16(int offset) => BinaryPrimitives.ReadUInt16LittleEndian(body.AsSpan(offset,2));
         int Raw32(int offset) => BinaryPrimitives.ReadInt32LittleEndian(body.AsSpan(offset,4));
+        RememberPanel100(session,row,Raw16(0),Raw16(2),Raw32(8),Raw32(12));
         // Cap disk samples only. A long session can still change gear or enter a different map.
         session.InteractionTraceCounts.TryGetValue(1302, out int seen);
         if (seen >= 16) return;

@@ -20,23 +20,27 @@ public sealed partial class GameServer {
  private void AppendAwakeningState(List<byte> ack, GameSession s, int stage) =>
   AppendSkillReward(ack, s, 2, (byte)stage);
  private void AppendSkillReward(List<byte> ack, GameSession s, byte kind, byte state) {
-  var skills=SkillList(s);
+  var active=SkillList(s);
+  var inactive=s.Selected!=null ? _store.OtherStyle(s.Selected) : null;
+  var other=inactive==null ? active : _store.DisplaySkills(inactive).OrderBy(k=>k.Value.Slot)
+        .Select(k=>(Slot:k.Value.Slot,Skill:k.Key,Level:k.Value.Level)).ToList();
   ack.Add(0);ack.Add(kind);ack.Add(state);
   for(int preset=0;preset<2;preset++){
+   var skills=inactive==null || preset==CharStore.StyleIndex(s.Selected) ? active : other;
    ack.Add(checked((byte)skills.Count));
    foreach(var skill in skills.OrderBy(x=>x.Skill)){
     ack.Add((byte)skill.Slot);Wire.PutU16(ack,(ushort)skill.Skill);ack.Add((byte)skill.Level);
    }
   }
  }
- private async Task ProjectCompletionTicketsAsync(Stream stream,GameSession s,IReadOnlyList<uint> completedEvents) {
+ private async Task ProjectCompletionTicketsAsync(Stream stream,GameSession s,IReadOnlyList<uint> completedEvents,bool login=false) {
   await SendQuestCharacterStateAsync(stream,s);
   // Native ACK34 kind2 activates awakening state in the player's skill UI.
   // Mode0 only refreshing the actor and a generic completion ACK are insufficient.
   int stage=CharStore.GetGrowType(s.Selected)>>4;
   var awakening=AwakeningProfiles.Get(s.Selected.Job,CharStore.GetGrowType(s.Selected)&15,stage);
   uint terminal=AwakeningProfiles.CompletedTerminal(s.Selected,awakening);
-  if(terminal!=0&&stage is >=1 and <=2) {
+  if(terminal!=0&&stage is >=1 and <=3 && (login || completedEvents.Contains(terminal))) {
    var ack=new List<byte>{1};Wire.PutU16(ack,(ushort)terminal);ack.Add(0);Wire.PutU32(ack,0);
    AppendAwakeningState(ack, s, stage);
    await SendAsync(stream,s,1,34,ack.ToArray(),"ticket-awakening-skill-state34");
@@ -57,12 +61,6 @@ public sealed partial class GameServer {
   var events=AwakeningProfiles.SlotChains.Where(c=>complete.Contains(c[1])).SelectMany(c=>c).ToArray();
   if((CharStore.GetGrowType(before)>>4)==0&&events.Length==0){s.TicketProjectionCharacter=before.Id;return;}
   var updated=_store.ReconcileCompletionTickets(before);if(updated==null)return;
-  ApplyTicketRow(s,updated);await ProjectCompletionTicketsAsync(stream,s,events);
-  // Do NOT reinstall GuildShow here: 86968ce did (entered:true right
-  // after the C31 ticket projection) and the client crashed on town
-  // entry 2026-12-25 13:07 -- log shows it survived the first
-  // GuildShow, sent C31, received the ticket projection, then reset
-  // on the next write (the reinstalled N58). cb02935 sequence (no
-  // reinstall) logged in and opened the guild window repeatedly.
+  ApplyTicketRow(s,updated);await ProjectCompletionTicketsAsync(stream,s,events,login:true);
  }
 }

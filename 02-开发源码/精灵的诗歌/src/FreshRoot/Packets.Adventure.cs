@@ -47,7 +47,7 @@ public static partial class Packets
         return packet.ToArray();
     }
 
-    private static void WriteCollectionMember(Span<byte> entry, CharRow member)
+    private static void WriteCollectionMember(Span<byte> entry, CharRow member, uint mastery)
     {
         entry[0] = (byte)member.Job;
         entry[1] = (byte)AdventureRules.Branch(member);
@@ -57,6 +57,9 @@ public static partial class Packets
         PutName(entry.Slice(12, 30), member.Name);
         entry[42] = (byte)Math.Clamp(member.Level, 1, 100);
         BinaryPrimitives.WriteUInt16LittleEndian(entry[44..], (ushort)AdventureRules.Stage(member));
+        // Both N1331 and the C1469 confirmation are copied by the same native
+        // 52-byte reader (1B2B971). This is the chosen hero's level, not XP.
+        BinaryPrimitives.WriteUInt32LittleEndian(entry[48..], mastery);
     }
 
     private static void PutAdventureBlock(List<byte> output, byte[] block)
@@ -86,8 +89,7 @@ public static partial class Packets
         BinaryPrimitives.WriteInt32LittleEndian(data[0x24..], account.Record.Prey);
         BinaryPrimitives.WriteInt32LittleEndian(data[0x1d0c..], account.Record.Sirocco);
         BinaryPrimitives.WriteInt32LittleEndian(data[0x1d10..], account.Record.Ozma);
-        var highest = account.Members.OrderByDescending(m => account.Mastery.GetValueOrDefault(m.Id))
-            .ThenBy(m => m.Id).FirstOrDefault();
+        var highest = account.HighestMastery;
         if (highest != null && account.Mastery.GetValueOrDefault(highest.Id) is > 0 and var best)
         {
             data[0x38] = (byte)highest.Job;
@@ -100,8 +102,7 @@ public static partial class Packets
         for (int i = 0; i < count; i++)
         {
             var member = data.Slice(0x48 + i * MemberSize, MemberSize);
-            WriteCollectionMember(member, members[i]);
-            BinaryPrimitives.WriteUInt32LittleEndian(member[48..], account.Mastery.GetValueOrDefault(members[i].Id));
+            WriteCollectionMember(member, members[i], account.Mastery.GetValueOrDefault(members[i].Id));
         }
 
         // Five shop balances are followed by 256 (item, purchase count) pairs.
@@ -174,13 +175,13 @@ public static partial class Packets
         return packet.ToArray();
     }
 
-    internal static byte[] AdventureMemberChanged(CharRow member)
+    internal static byte[] AdventureMemberChanged(CharRow member, uint mastery)
     {
         var output = new List<byte> { 1 };
         // No additional display position is assigned by changing the member.
         PutAdventureBlock(output, new byte[] { byte.MaxValue, 0, 0 });
         var row = new byte[MemberSize];
-        WriteCollectionMember(row, member);
+        WriteCollectionMember(row, member, mastery);
         PutAdventureBlock(output, row);
         return output.ToArray();
     }

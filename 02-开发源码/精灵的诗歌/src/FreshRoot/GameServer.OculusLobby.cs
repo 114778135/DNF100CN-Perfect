@@ -97,6 +97,10 @@ public sealed partial class GameServer {
    valid=body[tail] is >=1 and <=4&&body[tail+5]<=5&&body[tail+8]<=1&&body[tail+12]<=7&&(kind==0||kind==expected||(expected==11&&kind==8))
     &&(expected==6?dungeon is 0 or 100000007 or 100000213 or 100002669 or 400000389:expected==7?dungeon==0||ExileRun.IsExileDungeon(dungeon):expected==11?dungeon is 0 or 100000521 or 100000522 or 100000523 or 100000524 or 100000525 or 100000526 or 100000527 or 100002663:dungeon is 0 or >=5416 and <=5441 or >=100000225 and <=100000229 or >=100002670 and <=100002675)
     &&(expected==6?mode is 0 or 2 or 3 or 6:expected==7?mode is 0 or 2 or 6:expected==11?mode is 0 or 2 or 5 or 6:mode is 0 or 1 or 2 or 4 or 6);
+   if(valid&&expected==5){
+    if(mode==4)valid=body[tail]==1&&s.Selected.Level>=100&&(dungeon==0||dungeon is >=100000225 and <=100000229);
+    else if(dungeon is >=100000225 and <=100000230)valid=false;
+   }
   }
   if(!valid){await SendAsync(stream,s,1,12,Packets.Fail(20),"special-create-rejected12");return true;}
   await _partyGate.WaitAsync();try{if(s.PartyId!=0)return true;

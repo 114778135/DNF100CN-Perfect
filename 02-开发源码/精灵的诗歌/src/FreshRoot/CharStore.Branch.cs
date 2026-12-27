@@ -9,7 +9,7 @@ public sealed partial class CharStore
 {
     public static byte GetGrowType(CharRow row)
     {
-        using var doc=JsonDocument.Parse(row.StateJson);
+        var doc=ReadState(row.StateJson);
         byte stored = doc.RootElement.TryGetProperty("grow_type",out var value)?value.GetByte():(byte)0;
         return NormalizeCareer(row.Job,stored);
     }

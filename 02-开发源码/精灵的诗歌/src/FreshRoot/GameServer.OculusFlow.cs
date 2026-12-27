@@ -8,32 +8,52 @@ public sealed partial class GameServer {
  private static (ushort,uint,byte,byte,byte,byte)[] FiendSharedRoom(GameSession s,uint map) =>
   s.SpecialRunKind==12 && map==292105625 && CosmoFiendWarRun.IsRaidMap(s.DungeonId)
    ? Packets.BaseRoomMonsters(map).Select(m=>(m.Item1,m.Item2,(byte)130,m.Item4,m.Item5,m.Item6)).ToArray() : null;
- private (ushort,uint,byte,byte,byte,byte)[] RoomMonstersFor(GameSession s)
+ private (ushort,uint,byte,byte,byte,byte)[] RoomMonstersFor(GameSession s) => ResolveRoomActors(s,out _);
+ private (ushort,uint,byte,byte,byte,byte)[] ResolveRoomActors(GameSession s,out bool fromBase)
  {
+  fromBase=false;
+  if (s.RiftVisit is {} visit && visit.InPillarRoom(s)) return visit.Actors;
   if (GuildDungeonCN.Is(s.DungeonId)) return GuildDungeonCN.Monsters(s,s.MapId);
+  if (s.DungeonId==WeeklyRift.Dungeon) return WeeklyRift.Placements(s);
   if (s.Expedition is {} expedition && expedition.Matches(s)) return expedition.Placements(s.MapId);
   if (s.Grave is {} grave && grave.Matches(s)) return grave.Actors;
+  if (s.GoldenDream is {} dream && dream.Matches(s)) return dream.Actors;
   if (s.Land is {} land && land.Matches(s)) return land.Actors;
   if (RubyFloor03.Find(s) is {} ruby && ruby.Actors.TryGetValue(s.MapId,out var actors)) return actors;
   if (s.MiangRun!=null && s.MiangRun.RoomMonsters.TryGetValue(s.Room,out var mm)) return mm;
   if (s.SpecialRunKind==6 && s.Oculus!=null) return s.Oculus.Monsters(s.MapId);
-  return CrowVisitActors(s) ?? FiendSharedRoom(s,s.MapId) ?? SiroccoRandom.Current(s)?.Guards(s.MapId)
-      ?? Packets.BaseRoomMonsters(s.MapId);
+  var current=CrowVisitActors(s) ?? FiendSharedRoom(s,s.MapId) ?? SiroccoRandom.Current(s)?.Guards(s.MapId);
+  if(current!=null) return current;
+  fromBase=true;
+  return Packets.BaseRoomMonsters(s.MapId);
  }
- private bool TryGetRoomMonsterFor(GameSession s,ushort actor,out uint code,out byte level,out byte special){
-  foreach(var m in RoomMonstersFor(s))if(m.Item1==actor){code=m.Item2;level=m.Item3;special=m.Item5;return true;}code=0;level=special=0;return false;
+ private bool TryGetRoomMonsterFor(GameSession s,ushort actor,out uint code,out byte level,out byte special) =>
+  TryGetRoomPlacementFor(s,actor,out code,out level,out special,out _,out _);
+ private bool TryGetRoomPlacementFor(GameSession s,ushort actor,out uint code,out byte level,out byte special,
+     out (ushort,uint,byte,byte,byte,byte) placement,out bool fromBase){
+  foreach(var m in ResolveRoomActors(s,out fromBase))if(m.Item1==actor){
+   code=s.DungeonId==CharStore.WisdomDungeon && s.WisdomRewardPlan is {} plan
+    ? Packets.WisdomMonsterCode(s.MapId,plan.NativeType,Packets.WisdomPhase(s.MapId,actor),m.Item2)
+    : m.Item2;
+   level=m.Item3;special=m.Item5;placement=m;return true;
+  }
+  code=0;level=special=0;placement=default;return false;
  }
  private bool RoomClearedFor(GameSession s){
   s.KilledByMap.TryGetValue(s.MapId,out var dead);
   var crow=s.SpecialRunKind==11 && s.BlackCrow?.EntryDungeon==s.DungeonId ? s.BlackCrow : null;
-  return RoomMonstersFor(s).Where(m=>m.Item5!=1 && !Packets.IsExtendedFriend(s.MapId,m.Item1) &&
-      crow?.IsRescueTrigger(m.Item2)!=true).All(m=>dead?.Contains(m.Item1)==true);
+  foreach(var m in RoomMonstersFor(s))
+   if(m.Item5!=1 && !Packets.IsExtendedFriend(s.MapId,m.Item1) &&
+      crow?.IsRescueTrigger(m.Item2)!=true && dead?.Contains(m.Item1)!=true) return false;
+  return true;
  }
  private byte[] StartMapFor(GameSession s,uint map,HashSet<uint>? dead,byte wisdomType=0)
  {
   if (GuildDungeonCN.Is(s.DungeonId)) return GuildDungeonCN.Map(s,map,dead);
+  if (s.DungeonId==WeeklyRift.Dungeon && map==s.MapId) return WeeklyRift.Map(s,dead);
   if (s.Expedition is {} expedition && expedition.Matches(s) && map==s.MapId) return expedition.Map(s);
   if (s.Grave is {} grave && map==s.MapId && grave.Matches(s)) return grave.Map();
+  if (s.GoldenDream is {} dream && map==s.MapId && dream.Matches(s)) return dream.Map(s);
   if (s.Land is {} land && map==s.MapId && land.Matches(s)) return land.Map(s);
   if (s.SpecialRunKind==6) s.Oculus?.PrepareRoom(map);
   if (dead==null) s.KilledByMap.TryGetValue(map,out dead);
@@ -56,8 +76,8 @@ public sealed partial class GameServer {
   s.SpecialRunKind==6 && s.Phase=="Dungeon" && CurrentPlayer(s) && !s.SettlementStarted &&
   s.Oculus is {} run && run.Rules.Dungeon==s.DungeonId && run.Rules.Mode==s.SpecialPartyMode &&
   CharStore.OculusPaid(s.Selected,run,open:true) && run.CanMove(s.MapId,target,RoomClearedFor(s),DateTimeOffset.UtcNow);
- private async Task RecordOculusDeathAsync(GameSession s,uint actor){
-  if(s.SpecialRunKind!=6||s.Oculus==null||!s.Oculus.RecordDeath(s.MapId,actor,DateTimeOffset.UtcNow))return;
+ private async Task RecordOculusDeathAsync(GameSession s,uint actor,DateTimeOffset hitAt){
+  if(s.SpecialRunKind!=6||s.Oculus==null||!s.Oculus.RecordDeath(s.MapId,actor,hitAt))return;
   if(RoomClearedFor(s))s.Oculus.ClearedRooms.Add(s.MapId);
   foreach(var member in SpecialMembers(s))await SendSpecialRunningAsync(member.Stream,member);
   _log.Write($"DIAG oculus-kill map={s.MapId} actor={actor} floor={s.Oculus.CurrentFloor} prayer={s.Oculus.Prayer(DateTimeOffset.UtcNow)} coinLimit={s.Oculus.CoinLimit} namedKilled={s.Oculus.NamedDefeatedCount} nativeBaseDamageBonus={s.Oculus.NativeBaseDamageBonusPercent} soryunEncounter={s.Oculus.SoryunEncounterCode}");
@@ -105,9 +125,14 @@ public sealed partial class GameServer {
   if(s.SpecialRunKind!=6 || s.Oculus?.Completed!=true || !s.OculusMovieDone ||
      !s.SettlementPublished || s.OculusNotifyState==5)return;
   // Refresh the same party reward list for earlier finishers when another member is ready.
-  var members=SpecialMembers(s);var rewards=members.Select((p,i)=>(i,p.OculusRewards)).ToDictionary(x=>x.i,x=>x.OculusRewards);
-  foreach(var viewer in members.Where(p=>p!=s && ReferenceEquals(p.Oculus,s.Oculus) && p.SettlementPublished))
-   await SendAsync(viewer.Stream,viewer,0,35,Packets.ClearReward(0,0,CardMemberSlot(viewer),viewer.CardRound?.Rewards,rewards),"oculus-party-rewards35");
+  // 前排成员离场后，当前队伍会缩排。N35 仍按首次 N34 的原轮槽位刷新，空位不前移。
+  if(s.CardRound is {} round && round.Members.Length>1)
+  {
+   var rewards=round.DisplayItems(p=>p.OculusRewards);
+   foreach(var viewer in SpecialMembers(s))
+    if(viewer!=s && !viewer.Closing && viewer.CardRound==round && ReferenceEquals(viewer.Oculus,s.Oculus) && viewer.SettlementPublished)
+     await SendAsync(viewer.Stream,viewer,0,35,Packets.ClearReward(0,0,CardMemberSlot(viewer),round.Rewards,rewards),"oculus-party-rewards35");
+  }
   await SendOculusStateAsync(s,DateTimeOffset.UtcNow,"oculus-reward-state1771");
  }
  private async Task<bool> FinishOculusPartyAsync(Stream stream,GameSession s,string remote,ushort op,byte[] body){

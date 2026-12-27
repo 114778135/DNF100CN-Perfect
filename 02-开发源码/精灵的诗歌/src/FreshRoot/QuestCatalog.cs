@@ -15,6 +15,7 @@ public static partial class QuestCatalog
         bool OnAccept = false, bool AccountWide = false, ushort Event = 0,
         bool EventOnly = false, uint BookItem = 0);
     private static readonly string[] Jobs={"swordman","fighter","gunner","mage","priest","at gunner","thief","at fighter","at mage","demonic swordman","creator mage","at swordman","knight","demonic lancer","at priest","gun blader"};
+    private static readonly string[] JobTags = Array.ConvertAll(Jobs, static name => "`[" + name + "]`");
     private static readonly Lazy<Quest[]> Quests=new(()=>{
         var asm=typeof(QuestCatalog).Assembly;using var input=asm.GetManifestResourceStream(asm.GetManifestResourceNames().Single(n=>n.EndsWith(".quest-catalog.json")||n=="quest-catalog.json"))!;
         var main=JsonSerializer.Deserialize<Quest[]>(input)!;
@@ -27,7 +28,7 @@ public static partial class QuestCatalog
         var neo=NeoDimensionCN.Quests.Where(id=>!known.Contains(id))
             .Select(id=>new Quest(id,100,10000,"`[all]`","`[special]`",
                 id==8891 ? [] : [id-1],[],Targets:[],NonTargets:[],AccountWide:true,Event:NeoDimensionCN.Event));
-        return main.Concat(blade).Concat(neo).ToArray();
+        return main.Concat(blade).Concat(neo).Concat(RestoredQuests().Where(q=>!known.Contains(q.Id))).ToArray();
     });
     internal static void PrepareIndex() => _ = ById.Value;
 
@@ -44,7 +45,7 @@ public static partial class QuestCatalog
     // 仅用于活动的单人主线目标。物品故事、普通支线和活动任务都不作为替代图。
     internal static bool ActiveCampaign(CharRow row,IReadOnlyList<uint> accepted,uint id)
     {
-        if (id==0 || !ById.Value.TryGetValue(id,out var q) || q.Event!=0 || q.EventOnly ||
+        if (id is 0 or 11001 or 11002 || !ById.Value.TryGetValue(id,out var q) || q.Event!=0 || q.EventOnly ||
             q.BookItem!=0 || row.Level<q.Min || row.Level>q.Max) return false;
         uint parent=EpicQuests.ParentOf(id);
         if (q.Grade!="`[epic]`" && !(q.Grade=="`[sub]`" && parent!=0 &&
@@ -137,23 +138,48 @@ public static partial class QuestCatalog
     private static bool CharacterEligible(CharRow row, Quest q, int grow)
     {
         int branch=grow&15,stage=grow>>4;
+        // 只为新增分支匹配本系一二觉对应任务。其余任务和保存的职业号不变。
         if (branch==5) branch=ModCareers.QuestBranch(row.Job,q.Id,branch);
-        string job=row.Job>=0&&row.Job<Jobs.Length?"`["+Jobs[row.Job]+"]`":"";
+        string job = row.Job >= 0 && row.Job < JobTags.Length ? JobTags[row.Job] : "";
         // The nine OP Hope objectives have no individual [pre required quest].
         // They belong to the 8523 area list unlocked by Operation_open (6170).
         if(q.Id is >=6171 and <=6179 && !CharStore.HopeUnlocked(row))return false;
         // Same local Lv35 duel roster as the playable NPC match (4742).
         if (q.Id is >=6592 and <=6594 && !CharacterEligible(row,4742)) return false;
         if (NorthmyreChoice(q.Id)) return NorthmyreEligible(row,q,branch,stage,job);
-        bool Target(int[] t)=>t.Length==3&&(t[0]<0||t[0]==row.Job)&&(t[1]<0||t[1]==branch)&&(t[2]<0||t[2]==stage);
+        bool MatchesAnyTarget(int[][] targets)
+        {
+            if (targets == null) return false;
+            foreach (var t in targets)
+                if (t.Length == 3 && (t[0] < 0 || t[0] == row.Job) &&
+                    (t[1] < 0 || t[1] == branch) && (t[2] < 0 || t[2] == stage)) return true;
+            return false;
+        }
         return (q.Job==""||q.Job=="`[all]`"||q.Job==job)&&(q.Grow<0||q.Grow==branch)
             &&(q.Chain switch {
                 10 => PetProgress.Eligible(row,q.Id),
                 20 => ExpertJobs.Eligible(row,q.Id),
                 _ => q.Chain<2 || q.Chain-2==stage
             })
-            &&(q.Targets==null||q.Targets.Length==0||q.Targets.Any(Target))
-            &&!(q.NonTargets??Array.Empty<int[]>()).Any(Target);
+            && (q.Targets == null || q.Targets.Length == 0 || MatchesAnyTarget(q.Targets))
+            && !MatchesAnyTarget(q.NonTargets);
+    }
+
+    // Check the current sets directly without binding a predicate for each quest.
+    private static bool HasExcludedQuest(uint[] excluded, HashSet<uint> quests)
+    {
+        ArgumentNullException.ThrowIfNull(excluded, "source");
+        foreach (uint id in excluded)
+            if (quests.Contains(id)) return true;
+        return false;
+    }
+
+    private static bool AllQuestsCompleted(uint[] group, HashSet<uint> completed)
+    {
+        ArgumentNullException.ThrowIfNull(group, "source");
+        foreach (uint id in group)
+            if (!completed.Contains(id)) return false;
+        return true;
     }
 
     // Each CN100 [pre required quest] block is one complete route. IDs inside
@@ -165,10 +191,13 @@ public static partial class QuestCatalog
         // Only gates new offers. Existing accepted entries keep their progress.
         if (q.Id is 4873 or 4875 && completed.Contains(3156u)) return false;
         if (q.AnswerParent != 0 && !completed.Contains(q.AnswerParent)) return false;
-        if (q.Excluded.Any(completed.Contains) ||
+        if (HasExcludedQuest(q.Excluded, completed) ||
             (NorthmyreChoice(q.Id) && completed.Any(NorthmyreChoice))) return false;
-        return q.Previous.All(completed.Contains)
-            || (q.OtherPrevious?.Any(group => group.Length != 0 && group.All(completed.Contains)) ?? false);
+        if (AllQuestsCompleted(q.Previous, completed)) return true;
+        if (q.OtherPrevious != null)
+            foreach (var group in q.OtherPrevious)
+                if (group.Length != 0 && AllQuestsCompleted(group, completed)) return true;
+        return false;
     }
 
     // 三觉入口 12313 原前置是希洛克剧情 12301。加速角色跳过剧情链，
@@ -248,6 +277,8 @@ public static partial class QuestCatalog
     public static bool CanAccept(CharRow row, uint id, ActivityControl activities, bool dungeonEntry = false)
     {
         if (row == null || !CharacterEligible(row, id) || !FactionQuests.Visible(row, id)) return false;
+        if (id==8734 && (row.Level<96 || !activities.VisibleEventIds().Contains((ushort)2615))) return false;
+        if (id is 8709 or 8710 && (row.Level<50 || !activities.VisibleEventIds().Contains((ushort)2514))) return false;
         if (Sanctuary.Quest(id) && !Sanctuary.Unlocked(id,activities.MayWeek(Sanctuary.Event,DateTimeOffset.UtcNow))) return false;
         if (!ById.Value.TryGetValue(id, out var q)) return CharStore.GetAcceptedQuests(row).Contains(id);
         var completed = EffectiveCompleted(row).ToHashSet();
@@ -333,11 +364,13 @@ public static partial class QuestCatalog
             && CharacterEligible(row, q, grow) && FactionQuests.Visible(row, q.Id)
             && BladeSongRestrictions.AllowsQuest(blade,row.Level,q.Id)
             && !EpicQuests.IsSubOfCompletedParent(q.Id,complete)
+            && (q.Id!=8734 || row.Level>=96 && events.Contains(2615))
+            && (q.Id is not (8709 or 8710) || row.Level>=50 && events.Contains(2514))
             && (!Sanctuary.Quest(q.Id) || Sanctuary.Unlocked(q.Id,sanctuaryWeek))
             && EpicQuests.CanUseStep(q.Id,accepted,complete)
             && EpicQuests.DailyAvailable(q.Id,accepted,complete)
             && (accepted.Contains(q.Id) || (InOfferRange(row.Level, q, complete, false)
-                && OpenForOffer(q, events, books, false) && !q.Excluded.Any(accepted.Contains)
+                && OpenForOffer(q, events, books, false) && !HasExcludedQuest(q.Excluded, accepted)
                 && !(NorthmyreChoice(q.Id) && accepted.Any(NorthmyreChoice))
                 && q.Grade != "`[invisible]`" && q.Grade != "`[system]`" && RequirementsMet(row, q, complete))))
             .Select(q=>q.Id).ToList();

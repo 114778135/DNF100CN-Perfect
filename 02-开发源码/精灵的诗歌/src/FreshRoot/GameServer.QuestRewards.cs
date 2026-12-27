@@ -35,6 +35,8 @@ public sealed partial class GameServer
             return;
         }
         if (before == null || !s.Authed || s.Account != before.AccountId ||
+            (QuestCatalog.JoannQuest(id) && !AtJoann(s)) ||
+            (id is 2603 or 2610 or 2613 && (!CurrentPlayer(s) || s.Phase!="Town")) ||
             (DestinyCN.Quest(id) && !DestinyConversation(s,id)) ||
             (Sanctuary.Quest(id) && !SanctuaryConversation(s,id,handIn:true)) ||
             ((ExpertJobs.Route(id) != null || PetProgress.Steps.ContainsKey(id)) && (s.Phase != "Town" || !CurrentPlayer(s))) ||
@@ -58,12 +60,22 @@ public sealed partial class GameServer
         // 數量,補完同一次點擊即可交付,不必先回城重登。
         await TopUpStoryTokensAsync(stream,s);
         before = s.Selected;
-        var result = _store.FinishQuestWithCapacity(before, id, choice, handIn:true, out int missing);
+        bool fragments = id==3458 && s.AcceptedQuests.Contains(3473u);
+        if (fragments && (!CurrentPlayer(s) || s.Phase!="Town" || s.Town!=38 || s.Area!=1))
+        {
+            await SendAsync(stream,s,1,34,Packets.Fail(7),"albert-location34");
+            if (CurrentPlayer(s)) await ActivityFeedbackAsync(stream,s,"阿尔伯特的请求 · 请回赛丽亚房间向赛丽亚交付 3 个碎片。");
+            return;
+        }
+        int missing;
+        var result = fragments ? _store.FinishAlbertWithFragments(before,choice,out missing)
+            : _store.FinishQuestWithCapacity(before, id, choice, handIn:true, out missing);
         if (result == null)
         {
             await SendAsync(stream, s, 1, 34, Packets.Fail(7), "quest-finish-rejected34");
             if (QuestRewards.Resolve(before, id, choice)?.Items.Any(i => CharStore.IsPetTabItem(i.Item)) == true)
                 await ActivityFeedbackAsync(stream, s, "任务奖励含宠物物品，未能交付：请检查宠物栏空位后再次交付，任务进度已保留。");
+            if (fragments) await ActivityFeedbackAsync(stream,s,"阿尔伯特的请求 · 请检查 3 个碎片能否交付和背包剩余空间，进度已保留。");
             if (missing > 0 && id is 3145 or 3146 or 3149 or 3150 or 3151 or 3169 or 3170)
                 await ActivityFeedbackAsync(stream, s, $"装备栏还差 {missing} 格。任务进度已保留，腾出空位后可再次交付。");
             if (SoulTournament.Lesson(id))
@@ -203,6 +215,8 @@ public sealed partial class GameServer
         if (id is 20737 or 20738)
             await PublishBagReceiptAsync(stream,s,"大司祭",before,row,
                 item=>item==10002616 ? "真爱考验箱" : item==10002901 ? "心意通" : FestivalName(item));
+        if (id==20738)
+            await ActivityFeedbackAsync(stream,s,"大司祭 · 两项考验已完成，心意通须结婚后使用。请在我身旁用普通聊天输入“婚礼指引”，查看同账号订婚和婚礼步骤。");
         if (id is 20743 or 20737)
             await ActivityTextAsync(stream,s,"大司祭 · 30 级起可在我旁边用普通聊天输入“考验接取”，达成后输入“考验交付”。");
         if (Sanctuary.Quest(id)) await PublishSanctuaryDoorsAsync(stream,s);
@@ -267,15 +281,27 @@ public sealed partial class GameServer
     {
         var old = CharStore.GetInventory(before);
         var next = CharStore.GetInventory(row);
-        var durability = CharStore.GetDurability(row);
-        var unsealed = CharStore.GetUnsealed(row);
-        // Costs and rewards can occupy the same slot. Publish just the final value.
-        foreach (int slot in old.Select(i => i.Slot).Union(next.Select(i => i.Slot)).Order())
+        // 只对本次已读出的两份背包做差。相同槽位仍取第一条，扣费后又获奖只发最终值。
+        static Dictionary<int,(int Slot,long ItemId,long Count)> FirstBySlot(
+            List<(int Slot,long ItemId,long Count)> inventory)
         {
-            var item = next.FirstOrDefault(i => i.Slot == slot);
-            if (old.FirstOrDefault(i => i.Slot == slot) == item) continue;
-            long value = item.ItemId > 0 ? item.ItemId : uint.MaxValue;
-            await SendAsync(stream, s, 0, 14, Packets.UpdateItem14(slot, value, item.Count, unsealed, durability), "quest-inventory14");
+            var index = new Dictionary<int,(int Slot,long ItemId,long Count)>(inventory.Count);
+            foreach (var item in inventory) index.TryAdd(item.Slot, item);
+            return index;
+        }
+        if (!old.SequenceEqual(next))
+        {
+            var previous = FirstBySlot(old);
+            var current = FirstBySlot(next);
+            var durability = CharStore.GetDurability(row);
+            var unsealed = CharStore.GetUnsealed(row);
+            foreach (int slot in previous.Keys.Union(current.Keys).Order())
+            {
+                var item = current.GetValueOrDefault(slot);
+                if (previous.GetValueOrDefault(slot) == item) continue;
+                long value = item.ItemId > 0 ? item.ItemId : uint.MaxValue;
+                await SendAsync(stream, s, 0, 14, Packets.UpdateItem14(slot, value, item.Count, unsealed, durability), "quest-inventory14");
+            }
         }
         int gold = CharStore.GetGold(row);
         if (gold != CharStore.GetGold(before))

@@ -27,6 +27,59 @@ public sealed partial class GameServer
             ?value.Name:null;
     }
     private static bool GuildHall(GameSession s)=>s.Phase=="Town"&&s.Town==8&&s.Area==0;
+    private const int GuildGuardianStone=400001060;
+    // 会话只记刷新时间和上一次展示的生产编号，公会账目和计时由 GuildDo 保存。
+    private sealed record GuildPromotionWatch(int Character,int Guild,long Until,int Benefit);
+    private readonly ConditionalWeakTable<GameSession,GuildPromotionWatch> _guildPromotions=new();
+    private async Task SendGuildProductionAsync(Stream stream,GameSession s,GuildView view)
+    {
+        var group=view.Group;
+        var order=group.CrystalOrder;
+        int previous=_guildPromotions.TryGetValue(s,out var seen)&&seen.Character==view.Character&&
+            seen.Guild==group.Id?seen.Benefit:0;
+        long due=group.Promotion;
+        if(order!=null&&(due==0||order.Until<due))due=order.Until;
+        if(due>0)_guildPromotions.AddOrUpdate(s,new(view.Character,group.Id,due,order?.Benefit??0));
+        else _guildPromotions.Remove(s);
+        if(group.Promotion==0&&order==null&&previous==0)return;
+        // N1818 单行。守护石是免费 NPC，第四项契约时间留零。
+        var npc=new byte[16];
+        BitConverter.GetBytes(GuildGuardianStone).CopyTo(npc,0);
+        BitConverter.GetBytes(group.Tier).CopyTo(npc,4);
+        BitConverter.GetBytes((int)Math.Clamp(group.Promotion,0L,int.MaxValue)).CopyTo(npc,8);
+        await SendAsync(stream,s,0,1818,npc,"guild-guardian-stone1818");
+        // N1820，同版 00E16371 按福利编号找到 NPC，+4 数量，+8 截止秒。
+        // 到期只清本会话曾展示的生产，晋阶后仍用下单时的福利编号。
+        if(order!=null||previous!=0)
+        {
+            var craft=new byte[12];
+            BitConverter.GetBytes(order?.Benefit??previous).CopyTo(craft,0);
+            BitConverter.GetBytes((short)(order?.Amount??0)).CopyTo(craft,4);
+            BitConverter.GetBytes((int)Math.Clamp(order?.Until??0L,0L,int.MaxValue)).CopyTo(craft,8);
+            await SendAsync(stream,s,0,1820,craft,"guild-crystal1820");
+        }
+    }
+    private async Task RefreshGuildPromotionAsync(Stream stream,GameSession s)
+    {
+        if(!_guildPromotions.TryGetValue(s,out var pending) || s.Phase!="Town" ||
+            !CurrentPlayer(s) || s.Selected is not {} row)return;
+        var time=DateTimeOffset.UtcNow;
+        if(time.ToUnixTimeSeconds()<pending.Until)return;
+        if(pending.Character!=row.Id || _store.GuildFor(row,time) is not {} latest ||
+            latest.Group.Id!=pending.Guild)
+        {
+            _guildPromotions.Remove(s);
+            return;
+        }
+        var settled=_store.GuildDo(row,GuildAction.Settle,time);
+        if(!settled.Ok&&settled.Message.Length!=0)
+        {
+            _guildPromotions.AddOrUpdate(s,pending with {Until=time.ToUnixTimeSeconds()+60});
+            await ActivityFeedbackAsync(stream,s,settled.Message);
+            return;
+        }
+        if(_store.GuildFor(row,time) is {} view)await GuildShowAsync(stream,s,view);
+    }
     // Sidebar construction reads only already-installed caches (95JP
     // GuildPanelHandler: ranking reply is sent before N70 on refresh
     // and member list, because the ranking callback never rebuilds an
@@ -83,6 +136,7 @@ public sealed partial class GameServer
         // always issue before the menu is built.
         foreach(var page in Packets.GuildGradePages(view))
             await SendAsync(stream,s,1,page.Opcode,page.Body,"guild-grade-page-show");
+        await SendGuildProductionAsync(stream,s,view);
     }
     // Actor guild projection, 9f16bbc-proven form. CRASH ROLLBACK
     // 2026-12-25: 86968ce moved this chain -4 (guildId only 536,
@@ -162,6 +216,7 @@ public sealed partial class GameServer
     private async Task GuildLoginAsync(Stream stream,GameSession s)
     {
         _guildIntents.Remove(s);
+        _guildPromotions.Remove(s);
         if(!CurrentPlayer(s)||s.Selected is not {} row)return;
         var now=DateTimeOffset.UtcNow;
         await PublishGuildPendingAsync(s);
@@ -184,12 +239,22 @@ public sealed partial class GameServer
     private async Task GuildVisitAsync(Stream stream,GameSession s)
     {
         if(!CurrentPlayer(s)||!GuildHall(s))return;
-        var result=_store.GuildDo(s.Selected!,GuildAction.Visit,DateTimeOffset.UtcNow);
+        var time=DateTimeOffset.UtcNow;
+        var result=_store.GuildDo(s.Selected!,GuildAction.Visit,time);
+        if(_store.GuildFor(s.Selected,time) is {} current)await GuildShowAsync(stream,s,current);
         if(result.Message.Length!=0)await ActivityTextAsync(stream,s,result.Message);
     }
-    private async Task GuildClearAsync(Stream stream,GameSession s,int level,uint experience)
+    // 只在通关贡献已提交后刷新公会资料，沿用现有 N70 构包，不触发登录或晋阶流程。
+    private async Task RefreshGuildClearAsync(Stream stream,GameSession s,CharRow before)
     {
-        if(!CurrentPlayer(s)||s.Selected is not {} row)return;
+        if(!CurrentPlayer(s)||s.Selected is not {} row||row.Id!=before.Id||row.AccountId!=before.AccountId)return;
+        if(_store.GuildFor(row,DateTimeOffset.UtcNow) is {} view)
+            await SendAsync(stream,s,0,70,Packets.GuildInfo(view),"guild-totals70");
+    }
+    // 返回本次实际记分的角色，调用方在原结算通知全部发送后才刷新公会。
+    private async Task<CharRow?> GuildClearAsync(Stream stream,GameSession s,int level,uint experience)
+    {
+        if(!CurrentPlayer(s)||s.Selected is not {} row)return null;
         if(GuildCN.Solo&&level<GuildCN.Minimum&&row.Level>=GuildCN.Minimum)
             await ActivityTextAsync(stream,s,"已满 10 级，可回城输入“公会帮助”了解创建条件。");
         // At level 100 ClearExperience intentionally zeroes personal EXP. Reuse
@@ -199,14 +264,20 @@ public sealed partial class GameServer
             experience=OrdinaryClearBasis(s);
             if(experience==0)experience=Packets.GuildBasis(level);
         }
-        var result=_store.GuildDo(row,GuildAction.Clear,DateTimeOffset.UtcNow,value:level,run:s,experience:experience);
+        // 推荐表在 88 与 96 级之间空缺。只复用本次入场、真实战斗且已存盘的适级路线，
+        // 不把无战斗过场、全图号或未接协作的普通通关当成推荐图。
+        bool campaign=GuildCN.Solo && s.PartyId==0 && !s.PlayerDead && s.SpecialRunKind==0 &&
+            EventCampaign(s) is { Level:>=89 and <=95,Fought:true,Saved:true } && ModCatalog.CollectionEnabled;
+        var result=_store.SettleGuildClear(row,s,level,experience,campaign);
         if(result.Message.Length!=0)await ActivityTextAsync(stream,s,result.Message);
+        return result.Ok ? row : null;
     }
     private async Task GuildUseAsync(Stream stream,GameSession s,ushort op,byte[] body,ushort slot,int code)
     {
         var before=s.Selected!;
         int choice=0;
-        bool valid=op==44?code==GuildCN.Potion&&body.Length>=11:
+        bool valid=op==44?GuildCN.Use44(code)&&body.Length>=11&&(!GuildCN.CraftSecret(code)||
+            s.SpecialRunKind==0&&s.SpecialRunPartyId==0&&!IsAnyRaidChannel(s)):
             s.Phase=="Town"&&body.Length>=6&&BitConverter.ToUInt32(body,2)==1;
         if(valid&&op==160)
         {
@@ -218,7 +289,8 @@ public sealed partial class GameServer
             else valid=body.Length==6||body.Length==8&&body[6]==0&&body[7]==0;
         }
         var result=valid&&CurrentPlayer(s)?_store.GuildDo(before,GuildAction.Use,DateTimeOffset.UtcNow,
-            value:code,quantity:choice,position:slot):new GuildReply(false,"请在城镇逐个开启礼盒。",before);
+            value:code,quantity:choice,position:slot,run:s):new GuildReply(false,
+                op==44?"当前无法使用这件公会道具。":"请在城镇逐个开启礼盒。",before);
         byte[] response;
         if(!result.Ok)response=op==44?Packets.Fail(20):Packets.CeraPackageFailed510(4);
         else if(op==44)
@@ -226,22 +298,34 @@ public sealed partial class GameServer
             var used=body[..11];BitConverter.GetBytes(code).CopyTo(used,7);response=Packets.Ack(used);
         }
         else response=GiftCatalog.Opened(new(slot,code,[],[],[new(result.Reward,result.Amount,"etc")],[]));
+        if(result.Ok&&before!=result.Row)ApplyTicketRow(s,result.Row);
         await SendAsync(stream,s,1,op,response,"guild-use");
         await GuildInventoryAsync(stream,s,before,result);
-        await ActivityFeedbackAsync(stream,s,result.Message);
+        if(result.Message.Length>0)await ActivityFeedbackAsync(stream,s,result.Message);
     }
     private async Task GuildShopAsync(Stream stream,GameSession s,byte[] body)
     {
         if(!CurrentPlayer(s)||s.Selected is not {} before||!GuildHall(s)||body.Length!=17||body[16]!=0||
             BitConverter.ToInt32(body,8)!=GuildCN.Shop||BitConverter.ToInt32(body,12)!=GuildCN.Merchant)
         {
-            await SendAsync(stream,s,1,21,new byte[]{0,4,0},"guild-shop-denied21");
+            await SendAsync(stream,s,1,21,Packets.Fail(Packets.NpcShopExplained),"guild-shop-denied21");
+            if(CurrentPlayer(s)) await ActivityFeedbackAsync(stream,s,"请在公会大厅找到公会商人后重新选择商品。");
+            return;
+        }
+        if(GoodsReplay(s,before.Id,21,body))
+        {
+            await SendAsync(stream,s,1,21,Packets.Fail(Packets.NpcShopExplained),"guild-shop-replay21");
+            await ActivityFeedbackAsync(stream,s,"这笔公会兑换已经完成，未重复扣除材料。");
             return;
         }
         int item=BitConverter.ToInt32(body,0);
         var result=_store.GuildDo(before,GuildAction.Buy,DateTimeOffset.UtcNow,
             value:item,quantity:BitConverter.ToInt32(body,4));
-        if(result.Ok)ApplyTicketRow(s,result.Row);
+        if(result.Ok)
+        {
+            GoodsReplay(s,before.Id,21,body,true);
+            ApplyTicketRow(s,result.Row);
+        }
         await SendActivitySale03Async(stream,s,result.Ok,(uint)item,result.Slot,result.Count,"guild");
         await GuildInventoryAsync(stream,s,before,result);
         await ActivityFeedbackAsync(stream,s,result.Message);
@@ -256,6 +340,7 @@ public sealed partial class GameServer
         if(op!=17)
         {
             byte[] reply=!result.Ok?Packets.Fail(106):
+                op==1762?Packets.Ack((byte)(action==GuildAction.Produce?4:1),0,0,0,0,0,0,0):
                 op==153?Packets.GuildExit(guildName,
                     action==GuildAction.Expel?text:before.Name,action==GuildAction.Expel):Packets.Ack();
             await SendAsync(stream,s,1,op,reply,"guild-action");
@@ -268,6 +353,7 @@ public sealed partial class GameServer
                 _guildIntents.Remove(s);
                 await SendAsync(stream,s,0,283,Packets.GuildActor(before.Id,0,""),"guild-out-actor283");
                 await SendAsync(stream,s,0,127,new byte[]{0},"guild-out-grade127");
+                _guildPromotions.Remove(s);
                 await SendAsync(stream,s,0,(ushort)(action==GuildAction.Leave?151:61),Array.Empty<byte>(),"guild-out");
                 // Refresh the actor projection so the guild nameplate clears.
                 await SendAsync(stream,s,0,2,UserInfo637For(s,2),"guild-out-actor2");
@@ -324,6 +410,8 @@ public sealed partial class GameServer
                 if(action==GuildAction.Disband)
                     foreach(var member in _online.Values.Where(CurrentPlayer).ToArray())await PublishGuildPendingAsync(member);
             }
+            if(action is GuildAction.Join or GuildAction.Create or GuildAction.Leave or GuildAction.Disband
+                or GuildAction.Expel)await GuildDungeonInfoAsync(stream,s,true);
         }
         if(result.Message.Length>0)await ActivityFeedbackAsync(stream,s,result.Message);
     }
@@ -344,7 +432,10 @@ public sealed partial class GameServer
                 await Tell(GuildCN.Solo?"满 10 级，准备 30 万金币，输入“创建公会 会名”，再输入“确认建会 会名”。":"满 100 级、名望 7743，准备 30 万金币找博肯创建。");
                 await Tell("公会加入 会名（本账号分身）｜公会信息｜公会成员｜公会公告 内容｜公会留言 内容｜公会发言 内容");
                 await Tell("公会转让 角色名｜公会移除 角色名｜退出公会｜解散公会 会名｜取消建会");
-                                await Tell("公会捐款 金额｜公会晋阶｜公会领奖｜公会商店"+(GuildCN.Solo?"｜公会协作（接取后单人通关推荐图，10 至 24 级可走主线）":""));
+                await Tell("公会捐款 金额｜公会晋阶｜公会领奖｜公会商店"+(GuildCN.Solo?
+                    (row.Level is >=89 and <=95 && ModCatalog.CollectionEnabled
+                        ? "｜公会协作（接取后单人通关当前主线战斗图或适级普通图）"
+                        : "｜公会协作（接取后单人通关推荐图，10 至 24 级可走主线）"):""));
                 return true;
             case "创建公会":
                 if(!GuildCN.Solo)return false;
@@ -539,15 +630,104 @@ public sealed partial class GameServer
                 await SendToSessionAsync(member,0,noticeOp,noticeBody,"guild-group-notice"+noticeOp);
         return true;
     }
+
+    private async Task UseGuildScrollAsync(Stream stream,GameSession s,byte[] body)
+    {
+        ushort slot=BitConverter.ToUInt16(body,0);
+        if(!CurrentPlayer(s)||s.Selected is not {} row)
+        {
+            await SendTicket507FailAsync(stream,s,slot,GuildCN.PurificationAction);
+            return;
+        }
+        long item=CharStore.GetInventory(row).FirstOrDefault(x=>x.Slot==slot).ItemId;
+        bool valid=body.Length==19&&body[2]==0&&BitConverter.ToUInt32(body,3)==0&&
+            BitConverter.ToUInt32(body,11)==0&&BitConverter.ToUInt32(body,15)==0&&GuildCN.ScrollDungeon(item)!=0;
+        var now=DateTimeOffset.UtcNow;
+        var result=valid?_store.GuildDo(row,GuildAction.Use,now,value:(int)item,position:slot,run:s)
+            :new GuildReply(false,"请重新选择公会地下城净化卷轴。",row);
+        if(!result.Ok)
+        {
+            await SendTicket507FailAsync(stream,s,slot,GuildCN.PurificationAction);
+            await ActivityFeedbackAsync(stream,s,result.Message);
+            return;
+        }
+        ApplyTicketRow(s,result.Row);
+        // CN100 looks up the item and the old gauge while handling action 167.
+        // Send the acknowledgement before changing the slot and the six-gate snapshot.
+        var ack=new byte[8];
+        ack[0]=1;
+        BitConverter.GetBytes(slot).CopyTo(ack,1);
+        BitConverter.GetBytes(GuildCN.PurificationAction).CopyTo(ack,4);
+        await SendAsync(stream,s,1,507,ack,"guild-scroll507");
+        await SendCraftChangesAsync(stream,s,row);
+        if(_store.GuildFor(result.Row,now) is {} guild)
+            await SendAsync(stream,s,0,731,Packets.GuildDungeonProgress(guild.Group),"guild-scroll731");
+    }
+
+    // 两个窗口均只携带 4 个列表 38 格号，珠子可重复使用同一格，勋章逐格核对。
+    // 只校验本版有依据的材料和升档规则。档内抽取表缺失，不消耗材料或替换结果。
+    private string GuildCompoundReason(GameSession s,ushort op,byte[] body)
+    {
+        if(!GuildHall(s)||s.SpecialRunKind!=0||s.SpecialRunPartyId!=0||IsAnyRaidChannel(s)||
+            s.Selected is not {} row||_store.GuildFor(row,DateTimeOffset.UtcNow)==null)
+            return "请先加入公会，在公会大厅操作。材料已保留。";
+        if(body.Length!=37)return "合成栏信息不完整，请重新选择。材料已保留。";
+        int count=BitConverter.ToInt32(body,13),grade=BitConverter.ToInt32(body,17);
+        Span<int> slots=stackalloc int[4];
+        for(int i=0;i<slots.Length;i++)slots[i]=BitConverter.ToInt32(body,21+i*4);
+        var medals=CharStore.GetMedals(row);
+        if(!GuildCompoundTableCN.TryMaterials(op,grade,count,slots,medals,out var rule))
+            return op==829?"请选同品级的普通守护珠，检查格号和数量。守护珠已保留。":
+                "请选同品级、未强化且未镶嵌的普通勋章，每格一件。勋章和守护珠已保留。";
+        foreach(var held in medals)
+            if(slots.Contains(held.Slot)&&(ModCatalog.HiddenFlag(held.Item)||ModCatalog.Flag(held.Item)!=null))
+                return "所选物品不能参与公会合成，材料已保留。";
+        string option=op==829?"公会商店可兑换守护珠。":"公会商店可兑换传说勋章。";
+        string result=rule.NextGrade==grade?"本档只能合成同品级物品。":
+            op==858?$"本次升档概率为 {rule.Product/100}%。":"本档可升至下一品级。";
+        return result+"合成暂不可用，材料已保留。"+option;
+    }
     private async Task<bool> TryGuildAsync(Stream stream,GameSession s,ushort op,byte[] body)
     {
         if(op is 1774 or 1775)return await GuildSmallGroupAsync(stream,s,op,body);
-        if(op==1762)return await GuildHallActionAsync(stream,s,body);
         if(op==151){await HandleGuildInviteAsync(stream,s,body);return true;}
         if(op==152){await HandleGuildInviteAnswerAsync(stream,s,body);return true;}
         if(await TryGuildDirectoryAsync(stream,s,op,body))return true;
         if(op is 4 or 6 or 13 or 30)_guildIntents.Remove(s);
+        if(op==1715 && body.Length>=16)
+        {
+            await RefreshGuildPromotionAsync(stream,s);
+            return false;
+        }
+        if(op==1762)
+        {
+            // 同版 00E14290，13 字节前缀后为操作、NPC、48 字节参数。
+            // 00E1C41D 生产把 NPC 置零，只传一个福利编号，由存储层对照本阶原表。
+            bool allowed=body.Length==69&&CurrentPlayer(s)&&GuildHall(s)&&
+                s.SpecialRunKind==0&&s.SpecialRunPartyId==0&&!IsAnyRaidChannel(s);
+            if(allowed && BitConverter.ToInt32(body,13)==1 &&
+                BitConverter.ToInt32(body,17)==GuildGuardianStone &&
+                body.AsSpan(21).IndexOfAnyExcept((byte)0)<0)
+                await GuildCommandAsync(stream,s,op,GuildAction.Promote);
+            else if(allowed && BitConverter.ToInt32(body,13)==4 && BitConverter.ToInt32(body,17)==0 &&
+                body.AsSpan(25).IndexOfAnyExcept((byte)0)<0)
+                await GuildCommandAsync(stream,s,op,GuildAction.Produce,value:BitConverter.ToInt32(body,21));
+            else return await GuildHallActionAsync(stream,s,body); // 設施升級與合約
+            return true;
+        }
         if(op==17)return await GuildChatAsync(stream,s,body);
+        if(op is 829 or 858)
+        {
+            string reason=CurrentPlayer(s)?GuildCompoundReason(s,op,body):"";
+            await SendAsync(stream,s,1,op,Packets.Fail(1),"guild-compound-unavailable");
+            if(reason.Length>0)await ActivityFeedbackAsync(stream,s,reason);
+            return true;
+        }
+        if(op==507&&body.Length>=11&&BitConverter.ToUInt32(body,7)==GuildCN.PurificationAction)
+        {
+            await UseGuildScrollAsync(stream,s,body);
+            return true;
+        }
         if(op==21&&body.Length>=12&&(BitConverter.ToInt32(body,8)==GuildCN.Shop||
             body.Length>=16&&BitConverter.ToInt32(body,12)==GuildCN.Merchant))
         {

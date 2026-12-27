@@ -117,6 +117,18 @@ public sealed partial class GameServer
         var display=Activities.VisibilityPacket();
         if (changedOnly && s.LastActivityDisplay.AsSpan().SequenceEqual(display)) return;
         await SendAsync(stream,s,0,108,Wire.ZlibCompress(display),label,compressed:true);
+        // 只在活动 2514 或 2615 可见性变化时同步可接任务，不清除已经接取的进度。
+        static int WeekVisible(byte[] packet)
+        {
+            if (packet==null || packet.Length<2) return 0;
+            int count=BitConverter.ToUInt16(packet,0),flags=0;
+            for (int n=0,p=2;n<count && p+15<=packet.Length;n++,p+=15)
+                flags |= BitConverter.ToUInt16(packet,p) switch { 2514=>1, 2615=>2, _=>0 };
+            return flags;
+        }
+        if (changedOnly && s.Phase=="Town" && CurrentPlayer(s) &&
+            WeekVisible(s.LastActivityDisplay)!=WeekVisible(display))
+            await SendAsync(stream,s,0,21,Packets.QuestList(s.Selected.Level, QuestCatalog.Available(s.Selected,Activities)), "weekly-gate-list21");
         s.LastActivityDisplay=display;
     }
 

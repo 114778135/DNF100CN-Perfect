@@ -32,7 +32,9 @@ public sealed partial class GameServer
         slot==6 ? Math.Max(0,f.ExploreTime.TotalMs/1000) : f.Journey.Progress[slot];
 
     // N1785 is a fixed header and twelve (progress, number already taken) pairs.
-    // The UI asks for (stage - 1); 10 means all nine stages are complete.
+    // DNF 38.9.12.0 (0104E748..0104E82F) subtracts the previous stage's
+    // final threshold. Send completed stages (0..9), not the one-based page.
+    // At 9 the client keeps the last page visible and fills its bar.
     private static byte[] JourneyChallenges(Festival f)
     {
         var j=f.Journey;

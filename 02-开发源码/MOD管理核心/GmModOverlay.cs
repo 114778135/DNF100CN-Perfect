@@ -29,6 +29,8 @@ internal sealed partial class ModManager
         if (digest == BasePvf || digest != data.AppliedPvfHash || !ActiveScripts(data.Packs).Any())
             throw new InvalidDataException("客户端 PVF 与已应用的游戏资料不匹配，无法从原版还原物品目录。");
 
+        if (data.TextLayout==0)
+            throw new InvalidDataException("当前作品正在等待重新合并，请先刷新 GM 管理或开始游戏。");
         ValidateRules(data);
         // 按 PrepareScript 的清单顺序处理。文字表由合并器按键依次覆盖。
         var edits = new Dictionary<string, List<ItemPatch>>(Names);

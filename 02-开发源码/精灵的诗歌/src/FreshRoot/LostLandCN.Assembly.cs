@@ -45,6 +45,8 @@ public sealed partial class CharStore
             return AssembleOculusDrawing(before,slot,drawing.ItemId,plan,out reason);
         if(SiroccoDrawingCN.Find(drawing.ItemId) is {} challenge)
             return AssembleSiroccoDrawing(before,slot,drawing.ItemId,challenge,out reason);
+        if(LegacyArmorCN.Find(drawing.ItemId) is {} legacyArmor)
+            return AssembleLegacyArmor(before,slot,legacyArmor,out reason);
         if(LostLandCN.Drawing(drawing.ItemId) is not {} recipe ||
             !AllowedBagPosition(before,drawing.ItemId,slot) || LockedInBag(before,slot)) return null;
         var costs=new List<(uint Reason,int Slot,long TemplateId,long Count)>{(0u,slot,drawing.ItemId,1L)};

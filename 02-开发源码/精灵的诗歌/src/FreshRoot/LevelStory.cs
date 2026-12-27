@@ -8,8 +8,6 @@ namespace FreshRoot;
 
 internal static partial class LevelStory
 {
-    // CN100 proximity around the target NPC includes 40 extra units
-    // on each axis. Floor rectangles have their own edge convention.
     // new_westcoast.twn 的 6352 阶段沿用旧街道。12151 起改为联盟军营地，
     // 罗杰、诺顿、奥菲利亚和卡坤随地图搬迁。95 级港口副本区仍有后两人。
     internal static bool WestCoastContact(GameSession s, int npc)
@@ -26,6 +24,8 @@ internal static partial class LevelStory
         };
     }
 
+    // CN100 proximity around the target NPC includes 40 extra units
+    // on each axis. Floor rectangles have their own edge convention.
     private const int NpcPadding = 40;
     internal static bool AtDestination(GameSession s, uint quest) =>
         (quest != 3162 || WestCoastContact(s, 13)) &&

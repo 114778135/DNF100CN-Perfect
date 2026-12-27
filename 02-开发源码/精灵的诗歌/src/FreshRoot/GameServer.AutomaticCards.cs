@@ -6,7 +6,22 @@ namespace FreshRoot;
 // 发给全队其他人（op71 SendCardOwnersAsync），让他们的界面当时就更新，不是等到最后汇总。
 public sealed class SettlementCardRound {
  public readonly GameSession[] Members;
+ // C7 可在同一连接重选角色。结算的角色序号固定，旧牌位不能读取新角色的奖励。
  internal readonly ushort[] CharacterIds;
+ internal Dictionary<int,(uint Item,uint Count)[]>? DisplayItems(
+     Func<GameSession,(uint Item,uint Count)[]> select,bool skipEmpty=false)
+ {
+  var rows=new Dictionary<int,(uint Item,uint Count)[]>(Members.Length);
+  bool any=false;
+  for(int i=0;i<Members.Length;i++)
+  {
+   var member=Members[i];
+   var items=member.CardRound==this ? select(member) : Array.Empty<(uint Item,uint Count)>();
+   rows.Add(i,items);
+   any|=items.Length!=0;
+  }
+  return skipEmpty && !any ? null : rows;
+ }
  public readonly Dictionary<int,uint> Rewards;
  internal readonly Dictionary<int,uint> DaybreakCounts = new();
  internal readonly Dictionary<int,uint> HopeCounts = new();
@@ -26,7 +41,7 @@ public sealed class SettlementCardRound {
 public sealed partial class GameServer {
  private static bool NoOrdinaryCard(GameSession s) => s.MiangRun!=null || s.SpecialRunKind==6 ||
      EmpireArenaCN.Dungeon(s.DungeonId) ||
-     StoryEntry.NoResultCard(s.DungeonId) ||
+     StoryEntry.NoResultCard(s.DungeonId) || SiroccoChallengeDungeons.IsChallengeDungeon(s.DungeonId) ||
      s.SpecialRunKind==7 && !ExileRun.Final(s.DungeonId);
  // All fifteen normal, guide and solo Exile scripts say [gold card use] 0.
  private static bool NoPaidCard(GameSession s) => s.SpecialRunKind==7 || NoOrdinaryCard(s) || StoryEntry.AeternaNormalBoss(s.DungeonId) ||
@@ -55,7 +70,7 @@ public sealed partial class GameServer {
   if(!s.SettlementStarted)return;
   foreach(var member in CardMembers(s).Where(p=>p.PlayerDead&&p.CardRound==s.CardRound&&MiangRunState.SameCell(s,p)&&p.Phase=="Dungeon"&&p.MapId==s.MapId&&p.DungeonId==s.DungeonId)){
    member.PlayerDead=false;
-   foreach(var viewer in CardMembers(s).Where(p=>p.Stream!=null&&p.Phase=="Dungeon"&&p.MapId==s.MapId))
+   foreach(var viewer in CardMembers(s).Where(p=>p.CardRound==s.CardRound&&p.Stream!=null&&p.Phase=="Dungeon"&&p.MapId==s.MapId))
     await SendToSessionAsync(viewer,0,32,PlayerLife32(member),"settlement-free-revive32");
    _log.Write($"DIAG settlement-free-revive char={member.Selected.Id} dungeon={s.DungeonId} coins=unchanged");
   }
@@ -71,7 +86,16 @@ public sealed partial class GameServer {
   return new[]{s};
  }
  private int CardMemberSlot(GameSession s)=>Array.IndexOf(CardMembers(s),s);
- private byte[] BuildCardLayout(GameSession s){var party=CardMembers(s);var b=new List<byte>{1};for(int i=0;i<8;i++)Wire.PutU16(b,i<party.Length?(ushort)CharStore.GetFatigue(party[i].Selected):ushort.MaxValue);return b.ToArray();}
+ private byte[] BuildCardLayout(GameSession s){
+  var party=CardMembers(s);var b=new List<byte>{1};
+  for(int i=0;i<8;i++){
+   // 仍在本轮才发当前疲劳，已离场按既有空位值保留原槽序。
+   ushort fatigue=i<party.Length && (s.CardRound==null || party[i].CardRound==s.CardRound) &&
+       party[i].Selected is {} row ? (ushort)CharStore.GetFatigue(row) : ushort.MaxValue;
+   Wire.PutU16(b,fatigue);
+  }
+  return b.ToArray();
+ }
  private byte[] BuildCardOwners(GameSession s)=>EncodeCardOwners(s,null);
  private byte[] EncodeCardOwners(GameSession s,GameSession? viewer){
   var party=CardMembers(s);var b=new List<byte>{1};
@@ -155,7 +179,7 @@ public sealed partial class GameServer {
  private async Task<bool> ClaimFreeCardAsync(Stream stream,GameSession s,string reason,int requested=-1,bool nativeRaid=false,bool linkPaid=false){
   // All nine conquest DGN disable reward cards. C46 handles the separate
   // sequence reward. A late C71 or timer must not create a generic card receipt.
-  if(EmpireArenaCN.Dungeon(s.DungeonId))
+  if(EmpireArenaCN.Dungeon(s.DungeonId) || SiroccoChallengeDungeons.IsChallengeDungeon(s.DungeonId))
   {s.AutoCardDue=default;return false;}
   if(s.FreeCardClaimed){
    // Dedicated rewards can be granted before card selection (Oculus/Wisdom).

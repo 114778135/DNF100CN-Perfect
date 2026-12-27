@@ -61,7 +61,7 @@ public sealed partial class GameServer
                 long left=RaidAdmission.CountFor(p.Selected,12);
                 await SendAsync(p.Stream, p, 0, 585, CosmoFiendWarRun.CostPacket((ushort)p.Selected.Id, true, left), "cosmofiend-start-cost599");
                 await SendAsync(p.Stream, p, 0, 581, Array.Empty<byte>(), "cosmofiend-start-prepare595");
-                await SendAsync(p.Stream, p, 0, 583, run.TimerPacket(now), "cosmofiend-start-timer597");
+                if (ackOp!=658) await PublishRaidBoardAsync(p,now);
                 await SendDungeonCountsAsync(p.Stream, p);
             }
             return true;
@@ -116,53 +116,19 @@ public sealed partial class GameServer
                 await ActivityFeedbackAsync(member.Stream,member,"我军基地有危险！本轮不计入称号 7004，仍可继续攻坚。");
         if (s.Anton != null) await BroadcastRaidProgressAsync(s, s.DungeonId);
         else foreach (var member in SpecialMembers(s))
-            await SendAsync(member.Stream, member, 0, 583, run.TimerPacket(now), "cosmofiend-clear-timer597");
+            await PublishRaidBoardAsync(member,now);
     }
 
-    private async Task<CharRow> GrantCosmoFiendLootAsync(Stream stream, GameSession s)
+    // Ordinary 400000016 remains independent of the paid raid receipt.
+    private CharRow GrantNormalSpaceLoot(GameSession s)
     {
-        s.CosmoFiendRewards = Array.Empty<(uint, uint)>();
-        if (!CosmoFiendWarRun.IsSoloMap(s.DungeonId) && !CosmoFiendWarRun.IsNormalSpaceMap(s.DungeonId)) return s.Selected;
-        if (!CosmoFiendWarRun.IsNormalSpaceMap(s.DungeonId) && s.CosmoFiend?.CompletedAt(s.DungeonId)!=true)
-        {
-            s.CardEquipment = 0;
-            s.FreeCardClaimed = true;
-            _log.Write($"DIAG cosmofiend-settle-mid id={s.Selected?.Id} dungeon={s.DungeonId}");
-            return s.Selected;
-        }
-        if (CosmoFiendWarRun.IsNormalSpaceMap(s.DungeonId))
-        {
-            uint particles = (uint)Random.Shared.Next(4, 7);
-            s.CosmoFiendRewards = new (uint, uint)[] { (10306750u, particles), (10308807u, 50u) };
-            s.CosmoFiendRewards=_store.PreviewSongs(s.Selected,s.CosmoFiendRewards,DateTimeOffset.UtcNow);
-            s.CardEquipment = 0;
-            s.FreeCardClaimed = false;
-            _log.Write($"DIAG cosmofiend-normal-card id={s.Selected?.Id} dungeon={s.DungeonId} particles={particles} undying={s.CosmoFiendRewards.FirstOrDefault(r=>r.Item==CharStore.SongId).Count}");
-            return s.Selected;
-        }
-        var now = DateTimeOffset.UtcNow;
-        var recorded = _store.RecordCosmoFiendClear(s.Selected, now, out bool granted);
-        if (recorded == null) return null;
-        if (!granted)
-        {
-            s.CardEquipment = 0;
-            s.FreeCardClaimed = true;
-            _log.Write($"DIAG cosmofiend-settle-cap id={s.Selected?.Id} dungeon={s.DungeonId}");
-            return recorded;
-        }
-        ApplyTicketRow(s, recorded);
-        bool isGuideOrSolo = CosmoFiendWarRun.IsGuideMap(s.DungeonId) || CosmoFiendWarRun.IsSoloMap(s.DungeonId);
-        uint antimatter = isGuideOrSolo
-            ? (Random.Shared.Next(100) < 10 ? 12u : (uint)Random.Shared.Next(6, 10))
-            : (Random.Shared.Next(100) < 10 ? 20u : (uint)Random.Shared.Next(11, 14));
-        uint undying = isGuideOrSolo ? 75u : 100u;
-        s.CosmoFiendRewards = new (uint, uint)[] { (10308807u, undying), (10306750u, antimatter) };
+        uint particles = (uint)Random.Shared.Next(4, 7);
+        s.CosmoFiendRewards = new (uint, uint)[] { (10306750u, particles), (10308807u, 50u) };
         s.CosmoFiendRewards=_store.PreviewSongs(s.Selected,s.CosmoFiendRewards,DateTimeOffset.UtcNow);
         s.CardEquipment = 0;
         s.FreeCardClaimed = false;
-        _log.Write($"DIAG cosmofiend-settle-card id={s.Selected?.Id} dungeon={s.DungeonId} guideOrSolo={isGuideOrSolo} particles={antimatter} undying={s.CosmoFiendRewards.FirstOrDefault(r=>r.Item==CharStore.SongId).Count}");
-        await SendDungeonCountsAsync(stream, s);
-        return recorded;
+        _log.Write($"DIAG cosmofiend-normal-card id={s.Selected?.Id} dungeon={s.DungeonId} particles={particles} undying={s.CosmoFiendRewards.FirstOrDefault(r=>r.Item==CharStore.SongId).Count}");
+        return s.Selected;
     }
 
     // Noti 1434 (0x59A, DNF_unpacked.exe 0x02A4FEF0): 团本已用入场/通关次数表 (map @ raidMgr+0x380).

@@ -14,6 +14,7 @@ public sealed partial class CharStore
         total = 0;
         detail = "";
         if (lines.Count == 0) return false;
+        var started = System.DateTimeOffset.UtcNow;
         var bag = GetInventory(row);
         var seen = new HashSet<int>();
         var root = JsonNode.Parse(state)!.AsObject();
@@ -49,7 +50,13 @@ public sealed partial class CharStore
                 // CN100 固定晶块仍在前面的槽位保护中。仅收录本版有明确 [value] 的物品。
                 3038 or 3039 or 3040 or 3041 => 500 * 200 / 1000,
                 3042 => 400 * 200 / 1000,
-                3047 or 3166 or 3167 => 10 * 200 / 1000,
+                3047 or 3166 or 3167 or 3206 or 10099776 => 10 * 200 / 1000,
+                // Only a non-fixed gold cube already admitted above can reach this price.
+                GoldCube => 400 / 5,
+                3299 => 7_500 / 5,
+                3300 => 750 / 5,
+                2680313 or 2680314 or (>=2680318 and <=2680324) or 2680328 or 2680329 or 2680330 => 5 / 5,
+                // Sirocco spoils and Night Molt. Price each unit before multiplying the stack.
                 10316275 => 1_250_000 / 5,
                 10316276 => 2_500_000 / 5,
                 10316277 => 5_000_000 / 5,
@@ -91,8 +98,10 @@ public sealed partial class CharStore
                     state = WithoutChangeAbility(WithoutDurability(WithoutUnsealed(state, slot), slot), slot);
             }
         }
+        // Both writers return their input on error. Never credit a failed
+        // removal, or publish a reduced bag when the wallet write failed.
         string written = WithInventory(state, bag);
-        if (ReferenceEquals(written, state)) return false;
+        if (ReferenceEquals(written, state) || CrossedBagExpiry(row, started, bag)) return false;
         string debited = ForgetMissingCraft(written, bag);
         string credited = WithGold(debited, gold + (int)total);
         if (ReferenceEquals(credited, debited)) return false;

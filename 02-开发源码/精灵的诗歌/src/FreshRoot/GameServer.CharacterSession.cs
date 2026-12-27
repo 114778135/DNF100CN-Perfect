@@ -61,7 +61,9 @@ public sealed partial class GameServer
         s.Hope=null;
         s.GuildVisit=null;
         s.RevelationEntry=default;
+        s.BastetToken=0;
         s.EkernEntry=default;
+        s.WeddingEntry=null;
         s.EntryPetSerial=0;
         s.PetFatiguePaid=0;
         s.MaterialRunPaid=false;
@@ -124,6 +126,25 @@ public sealed partial class GameServer
                     }
                 }
                 catch (Exception ex) { _log.Write($"oculus-close {ex}"); }
+            }
+            if (TimeRifts.OnRoute(session) && CurrentPlayer(session))
+            {
+                // Still inside the session lock. No wire writes. A published
+                // result has its own receipt and must never be planned twice.
+                try
+                {
+                    if (!await EnsureTimeRiftStoneSavedAsync(null,session))
+                        _log.Write($"rift-object-close-pending char={session.Selected?.Id}");
+                    if (PendingClearOnExit(session) && TimeRifts.Won(session))
+                    {
+                        var win = CaptureRecommendedWin03(session,withClear:true);
+                        if (SaveStoryClear(session,win) != null)
+                            session.SettlementPublished = true;
+                        else
+                            _log.Write($"rift-clear-close-pending char={session.Selected?.Id}");
+                    }
+                }
+                catch (Exception ex) { _log.Write($"rift-close {ex}"); }
             }
             if (!session.SettlementPublished && RubyFloor03.Managed(session.DungeonId) && CurrentPlayer(session))
             {

@@ -53,6 +53,7 @@ public sealed partial class GameServer
         await SendAsync(stream,s,1,48,new byte[]{1,body[0]},"combat-wear48");
         if (broken)
         {
+            DiscardSceneReading100(s);
             await RepairOnBreakAsync(stream,s);
         }
     }

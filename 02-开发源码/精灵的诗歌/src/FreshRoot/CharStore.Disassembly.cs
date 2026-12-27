@@ -7,10 +7,13 @@ namespace FreshRoot;
 
 public sealed partial class CharStore
 {
+    private static readonly string[] BagLockKeys = { "equipment_lock", "inventory_locks", "sort_lock" };
+
     private static bool LockedForCraft(JsonObject root, int slot)
     {
-        foreach (string name in new[] { "equipment_lock", "inventory_locks", "sort_lock" })
-            if (root[name] != null && (root[name] is not JsonObject map || map.ContainsKey(slot.ToString())))
+        string? key = null;
+        foreach (string name in BagLockKeys)
+            if (root[name] is { } node && (node is not JsonObject map || map.ContainsKey(key ??= slot.ToString())))
                 return true;
         return false;
     }
@@ -34,17 +37,28 @@ public sealed partial class CharStore
     {
         pieces = new();
         reason = "分解清单无效，请重新选择装备。";
-        if (expected == null || slots.Count == 0 || slots.Distinct().Count() != slots.Count ||
-            rewards.Count is 0 or > 255 || (self && extractor >= 0)) return (null,null);
+        if (expected == null || slots.Count == 0) return (null,null);
+        const int missing = -1, duplicate = -2;
+        var selected = new Dictionary<int,int>(slots.Count);
+        foreach (var slot in slots)
+            if (!selected.TryAdd(slot,missing)) return (null,null);
+        if (rewards.Count is 0 or > 255 || (self && extractor >= 0)) return (null,null);
         var inv = GetInventory(expected);
         var root = JsonNode.Parse(expected.StateJson)!.AsObject();
         int end = Math.Min(64, 40 + GetExpansionExtraSlots(expected));
         var craft = GetCraftState(expected);
+        for (int i = 0; i < inv.Count; ++i)
+            if (selected.TryGetValue(inv[i].Slot,out int prior))
+                selected[inv[i].Slot] = prior == missing ? i : duplicate;
         foreach (var slot in slots)
         {
             if (LockedForCraft(root,slot))
             { reason="所选装备或所在格已锁定，请先解除锁定。"; return (null,null); }
-            if (craft.TryGetValue(slot,out var status) && inv.Any(i=>i.Slot==slot && i.ItemId==status.Item))
+            // Check all old copies on a malformed slot to retain the original rejection reason.
+            int at = selected[slot];
+            if (craft.TryGetValue(slot,out var status) &&
+                (at == duplicate ? inv.Any(i=>i.Slot==slot && i.ItemId==status.Item) :
+                    at >= 0 && inv[at].ItemId==status.Item))
             {
                 if (status.Fusion!=null)
                 { reason="所选装备已融合，请先分离。"; return (null,null); }
@@ -53,10 +67,14 @@ public sealed partial class CharStore
             }
         }
         reason = "装备位置或状态已变化，请重新选择。";
-        if (slots.Any(slot => slot < 9 || slot > end ||
-            inv.Count(i => i.Slot == slot) != 1 ||
-            !inv.Any(i => i.Slot == slot && i.Count == 1 && i.ItemId > 0 && i.ItemId <= uint.MaxValue &&
-                EquipmentMetadata.Rarity(i.ItemId) >= 0))) return (null,null);
+        foreach (var slot in slots)
+        {
+            int at = selected[slot];
+            if (slot < 9 || slot > end || at < 0) return (null,null);
+            var input = inv[at];
+            if (input.Count != 1 || input.ItemId <= 0 || input.ItemId > uint.MaxValue ||
+                EquipmentMetadata.Rarity(input.ItemId) < 0) return (null,null);
+        }
 
         if (self)
         {
@@ -69,23 +87,26 @@ public sealed partial class CharStore
         }
         if (extractor >= 0 && LockedForCraft(root,extractor))
         { reason="提取器所在格已锁定，请先解除锁定。"; return (null,null); }
-        if (extractor >= 0 && (slots.Any(slot => slot == extractor) ||
-            FindUniqueBagSlot(inv, extractor) < 0 ||
-            !inv.Any(i => i.Slot == extractor && i.Count == 1 && ExpertJobs.CanExtract(expected,i.ItemId))))
-        { reason="提取器已变化或与所选装备冲突，请重新选择。"; return (null,null); }
+        if (extractor >= 0)
+        {
+            int at = selected.ContainsKey(extractor) ? -1 : FindUniqueBagSlot(inv,extractor);
+            if (at < 0 || inv[at].Count != 1 || !ExpertJobs.CanExtract(expected,inv[at].ItemId))
+            { reason="提取器已变化或与所选装备冲突，请重新选择。"; return (null,null); }
+        }
 
         // Keep the original instance until all normal costs and rewards are validated.
         var inputs = extractor < 0 && !PostgresUp
-            ? inv.Where(i => slots.Contains((ushort)i.Slot) && i.Slot is >=9 and <=64 &&
+            ? inv.Where(i => selected.ContainsKey(i.Slot) && i.Slot is >=9 and <=64 &&
                 EpicPieceCN.Material(i.ItemId)!=0).Select(i=>i.ItemId).ToArray()
             : Array.Empty<long>();
-        inv.RemoveAll(i => i.Slot is >= 9 and <= 64 && slots.Contains((ushort)i.Slot));
-        var result = new List<(ushort,uint,uint)>();
+        inv.RemoveAll(i => i.Slot is >= 9 and <= 64 && selected.ContainsKey(i.Slot));
+        var result = new List<(ushort,uint,uint)>(rewards.Count);
+        JsonObject? placementSnapshot = null;
         foreach (var r in rewards)
         {
             if (r.ItemId == 0 || r.Qty is 0 or > int.MaxValue)
             { reason="分解产物无效，已取消本次操作。"; return (null,null); }
-            if (!PlaceInBag(expected, inv, r.ItemId, r.Qty, out var grant))
+            if (!PlaceInBagCore(expected, inv, r.ItemId, r.Qty, out var grant, ref placementSnapshot))
             { reason="分解产物放不下，请检查材料栏空位和叠放上限。"; return (null,null); }
             result.Add((checked((ushort)grant.Slot),r.ItemId,r.Qty));
         }

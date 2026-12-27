@@ -43,6 +43,11 @@ public sealed partial class CharStore
         public long LastLoginDay { get; set; } = -1;
         public int LastClearCharacter { get; set; }
         public long LastClearEntry { get; set; }
+        // 与 LastClearCharacter/Entry 共用一次通关回执。公会提交真实贡献时只补任务 14 的差额。
+        public int LastClearGuildCredit { get; set; }
+        public bool CommunitySent { get; set; }
+        public int CommunityCount { get; set; }
+        public byte CommunityClaimed { get; set; }
         public Dictionary<int,PassRaidReceipt> ReservedRaid { get; set; } = new();
         public List<BattlePassMissionRow> Daily { get; set; } = new();
         public List<BattlePassMissionRow> Weekly { get; set; } = new();

@@ -87,6 +87,24 @@ public sealed partial class CharStore
             {
                 // A live invitation checks both the guest ID and name. Keep that pair
                 // in the same transaction as C135 without issuing another invitation.
+                for (int i=0;i<next.Characters.Count;i++)
+                {
+                    var host=next.Characters[i];
+                    if (host.AccountId!=row.AccountId || host.Id==row.Id ||
+                        !host.StateJson.Contains("wedding_guests",StringComparison.Ordinal) ||
+                        WeddingOf(host) is not {State:3,Initiator:true} ||
+                        WeddingBooking(host) is not {} book || book.Start<=now ||
+                        book.Guest(row) is not {} guest) continue;
+
+                    var root=JsonNode.Parse(host.StateJson)!.AsObject();
+                    int guestIndex=Array.IndexOf(book.Guests,guest);
+                    if (guestIndex<0 || root["wedding_guests"]?[nameof(WeddingHall.Guests)] is not JsonArray list ||
+                        guestIndex>=list.Count || list[guestIndex] is not JsonObject invitation) return null;
+                    invitation[nameof(WeddingGuest.Name)]=newName;
+                    var updatedHost=host with {StateJson=root.ToJsonString()};
+                    if (WeddingBooking(updatedHost)?.Guest(changed)==null) return null;
+                    next.Characters[i]=updatedHost;
+                }
                 SaveFile(next);
                 return changed;
             }

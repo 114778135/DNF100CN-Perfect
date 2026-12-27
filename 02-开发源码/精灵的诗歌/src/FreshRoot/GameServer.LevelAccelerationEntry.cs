@@ -97,6 +97,17 @@ public sealed partial class GameServer
                 s.Selected.Level == 1 ? "成长加速 · 已报名。请先体验剧情，升到 2 级后单人回城。" :
                 state!.AccelerationPrompt == 0 ? "成长加速 · 已报名。确认转换后，满级前无法转回剧情模式。" :
                 "成长加速 · 当前为剧情模式，可在支持转换的普通选图界面确认转换。");
+        if (active && s.Selected.Level>=17 && LoginChannelType(s)==22)
+        {
+            await RefreshAccelerationRoadsAsync(stream,s);
+            if (s.PartyId==0 && s.SpecialRunKind==0 && (s.Selected.Level<=23 || s.Selected.Level>=63) &&
+                (explain || refreshActor || reopen || s.AccelerationHintLevel!=s.Selected.Level))
+            {
+                s.AccelerationHintLevel=s.Selected.Level;
+                await AccelerationDoorHintAsync(stream,s);
+            }
+        }
+        else s.AccelerationTrip=null;
     }
 
     // 014E8160 / 014E82D0 / 014E8330。C1594 只保存界面偏好，不触发转换。

@@ -52,6 +52,7 @@ public sealed partial class GameServer
             // N2 和 N14 均优先写随机称号词条，该格的普通附魔卡不会下发。
             // 宝戒和黑鸦跟随者共用此选择器，应继续寻找能承载临时卡的部位。
             if (previous.Item!=item || previous.GrowthUntil!=0 || previous.Type is <0 or >4 ||
+                TitleBeadsCN.Valid(item,previous.TitleEnchant) ||
                 !JewelEnchantTable03.Cards.TryGetValue(previous.EnchantCard,out var card) ||
                 previous.EnchantStage>=card.Levels) continue;
             // 优先空附魔，再用可完整还原的普通附魔，最后才用另有辅助职业单刷表的附魔。

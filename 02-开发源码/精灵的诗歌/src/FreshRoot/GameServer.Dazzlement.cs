@@ -139,6 +139,9 @@ public sealed partial class GameServer
         if(!won) return;
         await SendAsync(stream,s,0,31,new byte[1],"dazzlement-clear31");
         await PublishDazzlementAsync(stream,s);
+        await SendAsync(stream,s,0,707,Array.Empty<byte>(),"dazzlement-weekly707");
+        foreach (var member in OtherAdventureMembers(s))
+            await SendToSessionAsync(member,0,707,Array.Empty<byte>(),"dazzlement-member707");
         await RefreshTowerTasksAsync(stream,s);
         bool key=DazzlementCN.Keys(run.Depth)>DazzlementCN.Keys(run.Depth-1);
         await ActivityFeedbackAsync(stream,s,$"眩惑之塔 · 已通关地下 {run.Depth} 层。"+

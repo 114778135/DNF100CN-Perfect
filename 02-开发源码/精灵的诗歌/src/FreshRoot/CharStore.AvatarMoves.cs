@@ -3,6 +3,7 @@ using System.Text.Json;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 
 namespace FreshRoot;
 
@@ -36,7 +37,8 @@ public sealed partial class CharStore
     {
         if (count > 1 || first == ushort.MaxValue) return null;
         var bag = GetAvatarInventory(row);
-        if (bag.Select(a => a.Slot).Distinct().Count() != bag.Count) return null;
+        if (!AvatarRowsIntact(row,"avatar_inventory",bag.Count,6) ||
+            bag.Select(a => a.Slot).Distinct().Count() != bag.Count) return null;
         static bool Matches(uint code, long item) => (code == uint.MaxValue ? 0L : code) == item;
         int last = LastAvatarSlot(row);
         bool Position(int slot, long item) => slot >= 0 && (slot <= last ||
@@ -85,7 +87,8 @@ public sealed partial class CharStore
             if (part == 24 && (GetEquipSlotStat(row) & 8) == 0) return null;
             var eq = GetEquipment(row).ToList();
             var worn = GetWornAvatars(row);
-            if (eq.Count(i => i.EquipSlot == part) > 1 || worn.Count(i => i.Slot == part) > 1) return null;
+            if (!AvatarRowsIntact(row,"worn_avatars",worn.Count,5) ||
+                eq.Count(i => i.EquipSlot == part) > 1 || worn.Count(i => i.Slot == part) > 1) return null;
             var outgoing = eq.FirstOrDefault(e => e.EquipSlot == part);
             var details = worn.FirstOrDefault(i => i.Slot == part);
             if (outgoing.ItemId == 0 && incoming.ItemId == 0 ||
@@ -93,6 +96,10 @@ public sealed partial class CharStore
                 !Matches(firstCode, wornFirst ? outgoing.ItemId : incoming.ItemId) ||
                 !auto && !Matches(secondCode, wornFirst ? incoming.ItemId : outgoing.ItemId)) return null;
             if (outgoing.ItemId != 0 && !Fits(outgoing.ItemId, part)) return null;
+            // Without the original start time a seven-day piece cannot be
+            // reconstructed. Never use the permanent legacy fallback for it.
+            if (details.ItemId == 0 && outgoing.ItemId != 0 && FixedPackageAvatars.SevenDays(outgoing.ItemId))
+                return null;
             long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             if (incoming.ItemId != 0 && (incoming.ItemId >= uint.MaxValue ||
                 !Fits(incoming.ItemId, part) || !AvatarOptionRules.CanWear(row, incoming.ItemId, incoming.Ability) ||

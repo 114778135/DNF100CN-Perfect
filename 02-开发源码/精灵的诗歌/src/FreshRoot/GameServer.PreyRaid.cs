@@ -41,7 +41,7 @@ public sealed partial class GameServer {
     long left = RaidAdmission.CountFor(p.Selected,9);
     await SendAsync(p.Stream, p, 0, 585, PreyRun.CostPacket((ushort)p.Selected.Id, true, left), "prey-start-cost599");
     await SendAsync(p.Stream, p, 0, 581, Array.Empty<byte>(), "prey-start-prepare595");
-    await SendAsync(p.Stream, p, 0, 583, run.TimerPacket(now), "prey-start-timer597");
+    if (ackOp!=658) await PublishRaidBoardAsync(p,now);
     await SendDungeonCountsAsync(p.Stream, p);
    }
    return true;
@@ -83,42 +83,6 @@ public sealed partial class GameServer {
    await ActivityFeedbackAsync(s.Stream,s,run.DefenceHint);
   await PublishFlightAsync(s,force:true);
   if (s.Anton != null) await BroadcastRaidProgressAsync(s, s.DungeonId);
-  else foreach (var member in SpecialMembers(s)) await SendAsync(member.Stream, member, 0, 583, run.TimerPacket(now), "prey-clear-timer597");
- }
- // Only the separate 400000032..46 maps retain their old settlement.
- private async Task<CharRow> GrantPreyLootAsync(Stream stream, GameSession s) {
-  var run = s.Prey;
-  s.PreyRewards = Array.Empty<(uint, uint)>();
-  if (run == null || PreyRun.PathFor(s.DungeonId)!=PreyRun.Route.Normal) return s.Selected;
-  if (PreyRun.IsPhase1(s.DungeonId)) {
-   uint stones = Random.Shared.Next(100) switch { < 15 => 9u, < 55 => 6u, _ => 5u };
-   s.PreyRewards = new (uint, uint)[] { (10308807u, 50u), (10308559u, stones) };
-   s.PreyRewards=_store.PreviewSongs(s.Selected,s.PreyRewards,DateTimeOffset.UtcNow);
-   s.CardEquipment = 0;
-   s.FreeCardClaimed = false;
-   _log.Write($"DIAG prey-settle-p1-card id={s.Selected?.Id} dungeon={s.DungeonId} stones={stones} undying={s.PreyRewards.FirstOrDefault(r=>r.Item==CharStore.SongId).Count}");
-   return s.Selected;
-  }
-  if (!PreyRun.IsSkyNest(s.DungeonId)) {
-   s.CardEquipment = 0;
-   s.FreeCardClaimed = true;
-   _log.Write($"DIAG prey-settle-mid id={s.Selected?.Id} dungeon={s.DungeonId} phase={run.Phase}");
-   return s.Selected;
-  }
-  uint charId = (uint)(s.Selected?.Id ?? 0);
-  if (!run.RewardEligible(charId)) {
-   s.CardEquipment = 0;
-   s.FreeCardClaimed = true;
-   _log.Write($"DIAG prey-settle-sacrificed id={s.Selected?.Id} dungeon={s.DungeonId} p1={(run.ClearedP1ByChar.TryGetValue(charId, out int n) ? n : 0)} p2boss={run.ClearedP2BossByChar.Contains(charId)}");
-   return s.Selected;
-  }
-  uint p2Stones = Random.Shared.Next(100) switch { < 10 => 24u, < 40 => 13u, < 70 => 12u, _ => 11u };
-  s.PreyRewards = new (uint, uint)[] { (10308807u, 150u), (10308559u, p2Stones) };
-  s.PreyRewards=_store.PreviewSongs(s.Selected,s.PreyRewards,DateTimeOffset.UtcNow);
-  s.CardEquipment = 0;
-  s.FreeCardClaimed = false;
-  _log.Write($"DIAG prey-settle-p2-card id={s.Selected?.Id} dungeon={s.DungeonId} stones={p2Stones} undying={s.PreyRewards.FirstOrDefault(r=>r.Item==CharStore.SongId).Count}");
-  await Task.CompletedTask;
-  return s.Selected;
+  else foreach (var member in SpecialMembers(s)) await PublishRaidBoardAsync(member,now);
  }
 }

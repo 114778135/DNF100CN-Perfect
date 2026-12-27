@@ -214,6 +214,7 @@ public sealed partial class CharStore
     }
     private static CharRow? GuildTake(CharRow row,int item,int amount,int position=-1)
     {
+        var started=DateTimeOffset.UtcNow;
         var parts=new List<(uint,int,long,long)>();
         foreach(var stack in GetInventory(row).Where(x=>x.ItemId==item&&x.Count>0&&
             (position<0||x.Slot==position)&&!LockedInBag(row,x.Slot)).OrderBy(x=>x.Slot))
@@ -223,7 +224,8 @@ public sealed partial class CharStore
             amount-=n;if(amount==0)break;
         }
         if(amount!=0||PrepareBagRemoval(row,parts,out var bag) is not {} data)return null;
-        return row with {StateJson=WithInventory(data.ToJsonString(),bag)};
+        var state=WriteDebitedInventory(row,data,bag,started);
+        return state==null ? null : row with {StateJson=state};
     }
     private static CharRow? GuildGive(CharRow row,int item,int amount,out int slot,out long total)
     {
@@ -235,9 +237,10 @@ public sealed partial class CharStore
             slot=plan.Slot;total=plan.NewCount;
             return row with {StateJson=plan.State};
         }
+        var started=DateTimeOffset.UtcNow;
         var bag=GetInventory(row);
         if(!PlaceInBag(row,bag,item,amount,out var grant) || LockedInBag(row,grant.Slot)||
-            WriteReceivedItems(row,row.StateJson,bag) is not {} state)return null;
+            WriteReceivedItems(row,row.StateJson,bag) is not {} state || CrossedBagExpiry(row,started,bag))return null;
         slot=grant.Slot;total=grant.Count;
         return row with {StateJson=state};
     }
@@ -245,6 +248,14 @@ public sealed partial class CharStore
     // There is no balance in session memory to write back on logout.
     internal GuildReply GuildDo(CharRow expected,GuildAction op,DateTimeOffset now,
         string text="",int value=0,int quantity=1,int position=-1,GameSession? run=null,uint experience=0)
+        => GuildOperation(expected,op,now,text,value,quantity,position,run,experience,false);
+
+    // 单人协作仅用当前连接已确认的战斗记录。商城、聊天等请求不提供这个参数。
+    internal GuildReply SettleGuildClear(CharRow row,GameSession run,int level,uint experience,bool campaign)
+        => GuildOperation(row,GuildAction.Clear,DateTimeOffset.UtcNow,"",level,1,-1,run,experience,campaign);
+
+    private GuildReply GuildOperation(CharRow expected,GuildAction op,DateTimeOffset now,
+        string text,int value,int quantity,int position,GameSession? run,uint experience,bool campaign)
     {
         GuildReply No(string reason,int error=0)=>new(false,reason,expected,Error:error);
         lock(_gate)
@@ -260,8 +271,8 @@ public sealed partial class CharStore
             var (today,week,month)=GuildCN.Period(now);
             long unix=now.ToUnixTimeSeconds();
             var m=GuildCN.Roll(b.People.GetValueOrDefault(who)??new(),now);
-            int pointsBefore=m.Points;
             if(m.Week>week||m.Month>month||m.Login>today||m.Speech>today)return No("请检查本机日期。");
+            int pointsBefore=m.Points;
             var row=expected;
             int slot=-1,reward=0,received=0; long count=0;
             GuildReply Save(string message)
@@ -373,8 +384,10 @@ public sealed partial class CharStore
                 case GuildAction.Memo:
                     if(!GuildCN.Line(text,28))return No("留言请控制在 14 个汉字内。");
                     m=m with {Memo=text};return Commit("个人留言已更新。");
+                case GuildAction.Settle:
+                    return g==stored?No(""):Commit("");
                 case GuildAction.Login:
-                    if(m.Login>=today)return row!=expected?Commit("已清理过期公会物品。"):No("");
+                    if(m.Login>=today)return row!=expected?Commit("已清理过期公会物品。"):g==stored?No(""):Commit("");
                     m=GuildCN.Earn(m with {Login=today},100);return Commit("今日首次登录，贡献度 +100。");
                 case GuildAction.Speech:
                     if(!GuildCN.Line(text,120))return No("请填写要说的话。");
@@ -383,23 +396,27 @@ public sealed partial class CharStore
                 case GuildAction.Goal:
                     if(!GuildCN.Solo||m.SoloGoal)return No("协作目标不可重复接取。");
                     m=m with {SoloGoal=true};
+                    if(row.Level is >=89 and <=95 && ModCatalog.CollectionEnabled)
+                        return Commit("已接协作目标。单人通关一次当前主线战斗图，或已解锁的适级普通图，获得 15 点。"+
+                            (row.Level==89?"可前往地轨中心。":row.Level==90?"可前往地轨中心或哈林。":"可前往哈林。"));
                     return Commit(row.Level<25?"已接协作目标。10 至 24 级可单人通关一次主线地下城，获得 15 点。":"已接协作目标。单人通关一次推荐地下城，按双人组队计 15 点。");
                 case GuildAction.Clear:
                     if(run==null||run.Selected?.Id!=who||run.Account!=row.AccountId||run.Phase!="Dungeon"||
                         !run.SettlementStarted||!run.SettlementPublished||run.DungeonEnteredAt==default||
                         run.DungeonEnteredAt.UtcTicks<=m.LastClear||run.DungeonEnteredAt>now)return No("");
-                    bool raid=EpicQuests.RaidResult.From(run).Raid>0 ||
-                        run.SpecialRunKind==9&&PreyRun.IsSkyNest(run.DungeonId)&&run.Prey is {Finished:true,Failed:false,RaidComplete:true} bird&&bird.Credited(run.DungeonId,(uint)who)||
-                        run.SpecialRunKind==12&&CosmoFiendWarRun.IsClassicRaid(run.DungeonId)&&run.CosmoFiend?.CompletedAt(run.DungeonId)==true&&run.CosmoFiend.Credited(run.DungeonId,(uint)who);
-                    bool special=run.SpecialRunKind is 6 or 7 && UsesSavedRaidCard(run);
+                    bool raid=GameServer.FestivalRaidCleared(run,row);
+                    // 流放者山脉的每个过渡图也经过 C46，只有整场完成才发一次特殊地下城贡献。
+                    bool special=run.SpecialRunKind==6 && UsesSavedRaidCard(run) ||
+                        run.SpecialRunKind==7 && ExileRun.Final(run.DungeonId) &&
+                        run.Exile is {Phase:ExileRun.PhaseCompleted} exile && exile.IsCleared(run.DungeonId);
                     int level=value>0?value:row.Level;
                     bool proper=run.SpecialRunKind==0&&AdventureRules.RecommendedDungeon(run.DungeonId,level);
-                    bool solo=m.SoloGoal&&GuildCN.QualifiesForSolo(run,level,proper);
+                    bool solo=m.SoloGoal&&GuildCN.QualifiesForSolo(run,level,proper||campaign);
                     if(!proper&&!raid&&!special&&!solo)return No("");
                     int gain=raid?250:special?50:10+(solo?GuildCN.SoloBonus:0);
                     m=GuildCN.Earn(m with {LastClear=run.DungeonEnteredAt.UtcTicks,SoloGoal=m.SoloGoal&&!solo},gain);
                     int xp=(int)Math.Min(GuildCN.Goals[^1],(long)g.Xp+experience);
-                    g=g with {Xp=xp,Wins=checked(g.Wins+1),Crystals=Math.Min(5000,g.Crystals+1),RankClears=g.RankClears+1};
+                    g=g with {Xp=xp,Wins=checked(g.Wins+1),Crystals=g.Crystals<GuildCN.CrystalCap-(g.CrystalOrder?.Amount??0)?g.Crystals+1:g.Crystals,RankClears=g.RankClears+1};
                     // Guild celebration closed: no festival dungeon
                     // credit on clear (stale FestQuestDay is ignored).
                     return Commit($"{(solo?"协作目标完成，":"")}公会贡献 +{gain}，本周 {m.Points}，本月 {m.Monthly}。");
@@ -409,6 +426,18 @@ public sealed partial class CharStore
                     row=row with {StateJson=WithGold(row.StateJson,GetGold(row)-value)};
                     if(GetGold(row)!=GetGold(expected)-value)return No("未扣款。");
                     g=g with {Funds=g.Funds+value};return Commit($"捐款 {value} 金币，公会资金 {g.Funds}。");
+                case GuildAction.Produce:
+                    if(!owner||g.Tier<1||g.Tier>=GuildCN.CrystalRecipes.Length)
+                        return No("请使用会长角色到公会守护石处生产。");
+                    if(g.CrystalOrder!=null)return No("已有一批纯粹的结晶体正在生产，未重复扣款。");
+                    var recipe=GuildCN.CrystalRecipes[g.Tier];
+                    if(value!=recipe.Benefit)return No("守护石等级已变动，请重新打开生产窗口。");
+                    if(g.Funds<recipe.Price)return No($"生产需要公会资金 {recipe.Price}。");
+                    if(g.Crystals>GuildCN.CrystalCap-recipe.Amount)
+                        return No($"生产后会超过公会晶体上限 {GuildCN.CrystalCap}。");
+                    g=g with {Funds=g.Funds-recipe.Price,
+                        CrystalOrder=new(recipe.Benefit,recipe.Amount,unix+GuildCN.CrystalSeconds)};
+                    return Commit($"已用公会资金 {recipe.Price} 开始生产，24 小时后公会获得纯粹的结晶体 ×{recipe.Amount}。");
                 case GuildAction.Promote:
                     if(!owner||g.Tier>=5||g.Promotion>0)return No("需要会长操作，晋阶中或已满级不能重复申请。");
                     int price=GuildCN.UpgradeCost[g.Tier],need=GuildCN.CrystalCost[g.Tier];
@@ -417,28 +446,50 @@ public sealed partial class CharStore
                     g=g with {Funds=g.Funds-price,Crystals=g.Crystals-need,Promotion=unix+60*GuildCN.UpgradeMinutes[g.Tier]};
                     return Commit($"守护石开始晋阶，需要 {GuildCN.UpgradeMinutes[g.Tier]} 分钟。");
                 case GuildAction.Visit:
-                    if(g.Promotion==0||m.HallDay>=today)return No("");
+                    if(g.Promotion==0||m.HallDay>=today)return g==stored?No(""):Commit("");
                     m=m with {HallDay=today};
                     g=GuildCN.Roll(g with {Promotion=g.Promotion-60},unix);
                     return Commit("今日首次到访公会大厅，晋阶时间缩短 1 分钟。");
                 case GuildAction.Claim:
                     bool monthly=m.Monthly>=GuildCN.MonthlyGoal&&m.ClaimedMonth<month;
-                    if(monthly&&m.ElixirUntil>0)return No(m.ElixirUntil>unix?"上一瓶药剂尚未过期。":"请先解锁过期药剂。");
                     int coins=Math.Min(m.Due,Math.Max(0,GuildCN.CoinCap[g.Tier]-GuildCN.Coins(row)));
-                    if(coins==0&&!monthly)return No(m.Due>0?"硬币已满，消费后仍可领取。":"没有可领取的奖励。每周四 6 点结算硬币，每月贡献 1100 点可领取药剂。");
+                    // 周结硬币和月奖分栏放置。只推进已预留成功的一项，最后一次性提交。
+                    string waitCoins="",waitPotion="";
                     if(coins>0)
                     {
-                        var changed=GuildGive(row,GuildCN.Coin,coins,out _,out _);
-                        if(changed==null)return No("请清理任务栏后重试。");
-                        row=changed;m=m with {Due=m.Due-coins};
+                        var paidCoins=GuildGive(row,GuildCN.Coin,coins,out _,out _);
+                        if(paidCoins==null)
+                        {
+                            waitCoins="请清理任务栏或检查物品锁，待领硬币已保留。";
+                            coins=0;
+                        }
+                        else
+                        {
+                            row=paidCoins;
+                            m=m with {Due=m.Due-coins};
+                        }
                     }
+                    else if(m.Due>0)waitCoins="硬币已满，消费后仍可领取。";
                     if(monthly)
                     {
-                        var changed=GuildGive(row,GuildCN.Potion,1,out _,out _);
-                        if(changed==null)return No("请清理消耗品栏后重试，奖励仍可领取。");
-                        row=changed;m=m with {ClaimedMonth=month,ElixirUntil=unix+7*86400,ElixirNext=0};
+                        if(m.ElixirUntil>0)
+                            waitPotion=m.ElixirUntil>unix?"上一瓶药剂尚未过期。":"请先解锁过期药剂。";
+                        else if(GuildGive(row,GuildCN.Potion,1,out _,out _) is {} grantedPotion)
+                        {
+                            row=grantedPotion;
+                            m=m with {ClaimedMonth=month,ElixirUntil=unix+7*86400,ElixirNext=0};
+                        }
+                        else waitPotion="请清理消耗品栏或检查物品锁。";
+                        if(waitPotion.Length!=0)
+                        {
+                            monthly=false;
+                            waitPotion+="本月药剂资格保留，请在本月内再领。";
+                        }
                     }
-                    return Commit($"已领取{(coins>0?$"公会硬币 ×{coins}":"")}{(monthly?" 公会能量药剂 ×1（7天）":"")}。");
+                    string pending=waitCoins+waitPotion;
+                    if(coins==0&&!monthly)return No(pending.Length!=0?pending:
+                        "没有可领取的奖励。每周四 6 点结算硬币，每月贡献 1100 点可领取药剂。");
+                    return Commit($"已领取{(coins>0?$"公会硬币 ×{coins}":"")}{(monthly?" 公会能量药剂 ×1（7天）":"")}。"+pending);
                 case GuildAction.Buy:
                     if(GuildCN.Offer(value) is not {} offer||quantity is <1 or >100)return No("请核对商品和数量。");
                     if(m.Timed?.GetValueOrDefault(value) is {} past&&past.Week!=week)return No("请先解锁过期物品。");
@@ -460,6 +511,28 @@ public sealed partial class CharStore
                     }
                     return Commit($"兑换成功，已扣 {cost} 个{(offer.Currency==GuildCN.Coin?"硬币":"材料")}。");
                 case GuildAction.Use:
+                    if(GuildCN.ScrollDungeon(value) is >0 and var dungeon)
+                    {
+                        if(run==null||run.Phase!="Town"||run.Selected!=expected||run.Account!=row.AccountId||
+                           row.Level<1||!AllowedBagPosition(row,value,position)||LockedInBag(row,position))
+                            return No("请在城镇使用未锁定的公会地下城净化卷轴。");
+                        var held=GetInventory(row).Where(x=>x.Slot==position).ToArray();
+                        if(held.Length!=1||held[0].ItemId!=value||held[0].Count<1)
+                            return No("卷轴已移动，请重新选择。");
+                        long ms=now.ToUnixTimeMilliseconds();
+                        if(m.ItemReadyAt?.GetValueOrDefault(value)>ms)return No("净化卷轴冷却中。");
+                        var gate=GuildCN.Gates.Single(x=>x.Id==dungeon);
+                        var nextGroup=g with {Purity=(g.Purity??GuildPurification.Empty()).AddScroll(dungeon)};
+                        int before=GuildCN.Gauge(g,gate),after=GuildCN.Gauge(nextGroup,gate);
+                        if(after<=before)return No(before<gate.Need
+                            ?"请先亲自通关这张公会地下城，卷轴已保留。"
+                            :"该公会地下城的净化率已满，卷轴已保留。");
+                        if(GuildTake(row,value,1,position) is not {} paidScroll)return No("卷轴未消耗，请重试。");
+                        row=paidScroll;
+                        m=m with {ItemReadyAt=new Dictionary<int,long>(m.ItemReadyAt??[]){[value]=ms+1000}};
+                        g=nextGroup;
+                        return Commit("");
+                    }
                     if(!GetInventory(row).Any(x=>x.ItemId==value&&x.Slot==position&&x.Count>0)||LockedInBag(row,position))
                         return No("物品已移动或被锁定。");
                     if(value==GuildCN.Potion)
@@ -468,7 +541,45 @@ public sealed partial class CharStore
                         m=m with {ElixirNext=unix+180};
                         return Commit("使用公会能量药剂，持续 180 秒，使用期间不消耗。");
                     }
+                    if(GuildCN.CraftSecret(value))
+                    {
+                        if(run==null||run.Phase!="Town"||run.Selected!=expected||run.Account!=row.AccountId||
+                           row.Level<1||!AllowedBagPosition(row,value,position))
+                            return No("请在城镇或赛丽亚房间使用。");
+                        var debitStarted=DateTimeOffset.UtcNow;
+                        var staged=PrepareBagRemoval(row,[(0u,position,value,1L)],out var stock);
+                        if(staged==null||!ApplyCraftSecret(staged,value,now.ToUnixTimeMilliseconds()))
+                            return No("同类药剂冷却中或物品不可用，未消耗。");
+                        if(WriteDebitedInventory(row,staged,stock,debitStarted) is not {} debited)
+                            return No("背包未能更新，药剂未消耗，请重新操作。");
+                        row=row with {StateJson=debited};
+                        return Commit(value==490001533?"强化的秘密生效，持续 30 分钟。":"增幅的秘密生效，持续 30 分钟。");
+                    }
+                    if(GuildCN.Puppet(value))
+                    {
+                        if(run==null||run.Selected!=expected||run.Account!=row.AccountId||
+                           !AllowedBagPosition(row,value,position)||ExpertSupplies.Rule(value) is not {} rule||
+                           !ExpertSupplies.CanUse(value,run.Phase,run.DungeonId,run.PlayerDead))
+                            return No("请在地下城中存活时使用公会人偶。");
+                        if(row.Level<rule.Level)return No($"角色达到 {rule.Level} 级后才能使用该人偶。");
+                        if(m.Timed?.GetValueOrDefault(value) is not {} puppet||puppet.Week!=week||puppet.Count<1)
+                            return No("公会人偶已过期。");
+                        long tick=Environment.TickCount64;
+                        if(run.PotionReadyAt.GetValueOrDefault(rule.Key)>tick)return No("人偶召唤冷却中。");
+                        if(GuildTake(row,value,1,position) is not {} used)return No("公会人偶未消耗。");
+                        row=used;
+                        m=m with {Timed=new Dictionary<int,GuildExpiry>(m.Timed){[value]=puppet with {Count=puppet.Count-1}}};
+                        var receipt=Commit("");
+                        if(receipt.Ok)run.PotionReadyAt[rule.Key]=tick+rule.Delay;
+                        return receipt;
+                    }
                     if(!GuildCN.Box(value)||GuildCN.Offer(value) is not {} box)return No("未找到该礼盒。");
+                    if(value is 490015906 or 490015907)
+                    {
+                        long ms=now.ToUnixTimeMilliseconds();
+                        if(m.ItemReadyAt?.GetValueOrDefault(value)>ms)return No("礼盒冷却中，未消耗。");
+                        m=m with {ItemReadyAt=new Dictionary<int,long>(m.ItemReadyAt??[]){[value]=ms+1000}};
+                    }
                     if(GuildCN.Timed(value))
                     {
                         if(m.Timed?.GetValueOrDefault(value) is not {} grant||grant.Week!=week||grant.Count<1)return No("礼盒已过期。");

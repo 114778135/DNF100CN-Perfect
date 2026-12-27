@@ -162,3 +162,51 @@ internal static class LegacyArmorCN
         _ => null
     };
 }
+
+public sealed partial class CharStore
+{
+    private AssemblyReceipt? AssembleLegacyArmor(CharRow row,int slot,LegacyArmorCN.Recipe recipe,out string reason)
+    {
+        reason="设计图已到期。";
+        if(!GiftCatalog.LegacyDrawingAvailable(DateTimeOffset.UtcNow.ToUnixTimeSeconds()))return null;
+        // 与同版布甲、皮甲、轻甲、重甲、板甲共用熟练度和 C25 写回。
+        if(!WeavingReady(row,slot,recipe.Paper,recipe.Kind,40,5,out int xp,out reason))return null;
+        reason="设计图和防具资料不一致。";
+        if(EquipmentMetadata.WornSlot(recipe.Input)!=recipe.Part ||
+            EquipmentMetadata.WornSlot(recipe.Output)!=recipe.Part ||
+            EquipmentMetadata.Level(recipe.Input)!=recipe.InputLevel ||
+            EquipmentMetadata.Level(recipe.Output)!=recipe.InputLevel+15 ||
+            EquipmentMetadata.Rarity(recipe.Input)!=2 || EquipmentMetadata.Rarity(recipe.Output)!=2)return null;
+        var original=GetInventory(row);
+        var inputs=original.Where(p=>p.ItemId==recipe.Input).ToArray();
+        reason=inputs.Length>1 ? "有多件同编号防具，请只在背包中保留要使用的那一件。" :
+            $"请把图纸要求的未锁定防具（{recipe.Input}）放入背包。";
+        if(inputs.Length!=1 || inputs[0].Count!=1 ||
+            original.Select(p=>p.Slot).Distinct().Count()!=original.Count)return null;
+        int from=inputs[0].Slot;
+        if(from is <9 or >64 || !AllowedBagPosition(row,recipe.Input,from) ||
+            !AllowedBagPosition(row,recipe.Output,from) || LockedInBag(row,from))return null;
+        // 没有 maintain ability、maintain socket stat，禁止自动挑选或吃掉有打造的材料。
+        reason="这张图纸不保留打造，请使用未打造且未登记换装的防具。";
+        var loadout=SkillSwitchCN.Read(row);
+        if(loadout==null || loadout.Parts.Any(p=>p.List==0 && p.Slot==from) ||
+            GetUnsealed(row).ContainsKey(from) || GetChangeAbility(row).ContainsKey(from) ||
+            GetCraftState(row).TryGetValue(from,out var craft) && craft!=new CraftState(recipe.Input))return null;
+        var costs=new List<(uint Reason,int Slot,long TemplateId,long Count)>
+            {(0u,slot,recipe.Paper,1),(0u,from,recipe.Input,1)};
+        reason="图纸或防具已变化，请重新选择。";
+        if(PrepareBagRemoval(row,costs,out var bag) is not {} paid)return null;
+        bag.Add((from,recipe.Output,1));
+        int next=xp;
+        if(WeavingRank(row.Level,xp)-5<2 && xp<WeavingLimits[^1].Xp)
+        {
+            next=xp+1;
+            (paid[WeavingKey]??=new JsonObject())[recipe.Kind]=next;
+        }
+        if(WriteReceivedItems(row,paid.ToJsonString(),bag) is not {} state)return null;
+        var after=row with {StateJson=state};
+        if(!GetInventory(after).OrderBy(p=>p.Slot).SequenceEqual(bag.OrderBy(p=>p.Slot)))return null;
+        return SaveWeaving(row,after,costs,from,recipe.Output,
+            $"{WeavingName(recipe.Kind)}升级完成，制作熟练度 {WeavingRank(row.Level,next)} 级。");
+    }
+}

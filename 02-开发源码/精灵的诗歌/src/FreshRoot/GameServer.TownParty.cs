@@ -25,5 +25,6 @@ public sealed partial class GameServer
 #endif
             await SendAsync(stream,session,0,24,Packets.AreaUsersSelf(session.Town,session.Area,(uint)session.Selected.Id,session.X,session.Y,session.Dir),"town-transition24");
         session.Phase="Town";
+        await SendSeriaSignAsync(stream,session);
     }
 }

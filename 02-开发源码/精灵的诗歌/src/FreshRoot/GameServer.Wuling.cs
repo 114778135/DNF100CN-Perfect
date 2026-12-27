@@ -34,6 +34,7 @@ public sealed partial class GameServer
         string? denial=valid ? WeddingAreaDenial(s,BitConverter.ToUInt32(body,0),body[4]) ??
             EmpireArenaAreaDenial(s,BitConverter.ToUInt32(body,0),body[4]) ??
             WulingAreaDenial(s.Selected!,BitConverter.ToUInt32(body,0),body[4]) : null;
+        if (valid && denial==null) s.SeriaWarpTown=0;
         // A confirmed type-3 transfer to Elvengard is an explicit destination.
         if (valid && denial==null && s.InLoginRoom && BitConverter.ToUInt32(body,0)==38 && body[4]==0)
             s.InLoginRoom=false;

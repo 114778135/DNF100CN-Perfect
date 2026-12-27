@@ -65,7 +65,7 @@ public sealed partial class CharStore
     // [weekly delete item] 1, independent from Thursday items. The
     // 30-day avatar combiner and permanent rewards have separate rules.
     internal static bool MondayCashItem(long item) =>
-        item is >=490710156 and <=490710162 or >=490710173 and <=490710177;
+        item is >=490710156 and <=490710162 or 490710165 or >=490710173 and <=490710177;
     private const string MondayBagWeek="monday_shop_inventory_week";
     private const string MondayCargoWeek="monday_shop_cargo_week";
 

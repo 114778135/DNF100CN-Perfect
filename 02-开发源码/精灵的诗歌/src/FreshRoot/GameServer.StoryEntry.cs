@@ -57,6 +57,11 @@ internal static partial class StoryEntry
     // interpreting either 100000325 or 100000175 as the 12313 scene.
     internal static Door? ForSelection(CharRow? row, uint requested)
     {
+        // 仅在未选中 3330 且原迷宫 6 可用时套用 Ep2 的门槛。
+        if (requested == 140 && row!=null && Find(140) is {} pub &&
+            SirocoQuestChain.ForDungeon(140,CharStore.GetAcceptedQuests(row),row) is
+                { Quest:0, Maze:6, First:16000, Boss:16009 })
+            return pub with { Level=50, Fatigue=1, Active=[2610], Finished=[2603] };
         // 3188 从 22 级起接取，任务目标是 15 的剧情迷宫 57962。
         // 客户端 DGN 共用入口放行至 22，普通路线和其他任务仍按原表 23 级。
         if (requested == 15 && row is { Level:22 } &&
@@ -65,7 +70,7 @@ internal static partial class StoryEntry
             QuestCatalog.RequirementsMet(row,3188) &&
             SirocoQuestChain.ForDungeon(15,CharStore.GetAcceptedQuests(row),row) is { Quest:3188 } &&
             Find(15) is { Level:23 } palace)
-            return palace with { Level=22 };
+            return palace with { Level=22, Fatigue=1 };
         if (requested is 100000325 or EnlightenmentScene.Dungeon &&
             row != null && CharStore.EnlightenmentEligible(row) &&
             Find(EnlightenmentScene.Dungeon) is { } scroll)
@@ -79,12 +84,35 @@ internal static partial class StoryEntry
         if (KurunCN.Is(requested)) return new Door(30,84,3,1,1,-1,[],[],0,8);
         bool startOnly = StormLane.Is(requested) || PalaceAndMines.Is(requested);
         var door = Find(requested) ?? (startOnly ? Linked(requested) : null);
+        // These CN100 ordinary and quest maps charge one on entry. Their DGN
+        // has no [enter without fatigue]. 522 explicitly has [no fatigue].
+        // Fix the minimum only. The existing owner still performs the debit.
+        if (door is { StartCost: 1, Fatigue: 0 } && RegionalSelection(door) && !FreeEntry(requested))
+            return door with { Fatigue = 1 };
         // These 144 + 14 layouts charge up to eight on entry. None declares
         // [enter without fatigue]. Preserve the final run with 1–7 points.
         return startOnly && door is { StartCost: 8, Fatigue: 0 }
             ? door with { Fatigue = 1 }
             : door;
     }
+
+    // TWN/WDM 区域以图等级划分。保留城镇直接场景、塔和专用费用的入口。
+    // Linked 的两张剧情图只用门表预检，不改变它们的迷宫和难度选择。
+    internal static Door? LinkedAdmission(uint dungeon)
+    {
+        var door = Linked(dungeon);
+        return dungeon is 291100435 or 100002576 && door is { StartCost: 1, Fatigue: 0 }
+            ? door with { Fatigue = 1 } : door;
+    }
+
+    private static bool RegionalSelection(Door door) =>
+        door.Level switch
+        {
+            < 50 => door.StartCost == 1 && door.Gate is 2 or 4 or 5 or 6 or 7 or 11 or 185,
+            <= 95 => door.Gate is 2 or 7 or 12 or 15 or 17 or 19 or 21 or 22 or 24 or 28 or 30 or 32
+                or 39 or 42 or 45 or 48 or 49 or 50 or 148 or 149 or 153 or 155 or 156 or 183,
+            _ => door.StartCost == 1 && door.Gate is 2 or 17 or 162 or 180 or 182 or 184 or 185 or 187 or 191 or 197
+        };
 
     // Some maps are linked to the parent in WDM but a child in the maze.
     // The effective quest list filters completed parents and wrong job branches.
@@ -97,6 +125,10 @@ internal static partial class StoryEntry
         // Ilrustrea WDM 262-314 all have a specific origin in town 47.
         if (door.Gate is >= 262 and <= 314 && (s.Town != AeternaStory.Town || gate == null))
             return "aeterna-area";
+        // A stale solo C16 from a street without a selector must not skip
+        // the area's level and quest checks. Preserve in-dungeon continuations.
+        if (gate == null && s.Phase == "Town" && members <= 1 && RegionalSelection(door))
+            return "gate";
         if (gate != null && gate.Id != door.Gate) return "gate";
         if (row.Level < Math.Max(gate?.Level ?? 0, door.Level)) return "level";
         if (door.Party > 0 && members > door.Party) return "party";

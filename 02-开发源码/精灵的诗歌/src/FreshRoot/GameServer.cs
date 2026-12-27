@@ -2991,6 +2991,7 @@ public sealed partial class GameServer
         case 1940:await HandleNeoAsync(stream,s,1940,body);break;
         case 1941:await HandleNeoAsync(stream,s,1941,body);break;
         case 1942:await HandleNeoAsync(stream,s,1942,body);break;
+        case 1586:await RefuseWardrobePresetAsync(stream,s,body);break;
         case 1767:await HandleBattlePassMissionAsync(stream,s,body);break;
         case 1768:await HandleBattlePassRewardAsync(stream,s,body);break;
         case 1772:await HandleBattlePassCommunityAsync(stream,s,body);break;
@@ -3759,6 +3760,7 @@ public sealed partial class GameServer
 		}
 		case 64:
 		{
+            if(await RefuseWardrobeSaleAsync(stream,s,body))break;
             if(await HandleSewingBasketAsync(stream,s,body))break;
 			await EnsureBackpackInitAsync(stream, s);
             if (await BuyCollectionBasketAsync(stream,s,body)) break;

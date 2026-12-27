@@ -32,6 +32,29 @@ public sealed partial class GameServer
         return true;
     }
 
+    // 2026-12-27 下架：商城商品 105511 與探險記 60 級獎勵皆已移除。
+    // 客戶端商城頁面來自 PVF，仍會顯示該商品，在此說明並且不扣點券。
+    private const uint WardrobeWindowSale = 105511;
+
+    private async Task<bool> RefuseWardrobeSaleAsync(Stream stream, GameSession s, byte[] body)
+    {
+        if (body.Length < 4 || body[2] is < 1 or > 32 || body.Length < 4 + 15 * body[2] ||
+            !Enumerable.Range(0, body[2]).Any(i => BitConverter.ToUInt32(body, 7 + 15 * i) == WardrobeWindowSale)) return false;
+        int lines = body[2] > 1 ? body[2] : 0;
+        _log.Write($"DIAG wardrobe-sale-closed char={s.Selected?.Id} lines={body[2]}");
+        await SendAsync(stream, s, 1, 64, Packets.CashShopRejected(Packets.CashShopExplained, WardrobeWindowSale, lines, lines), "wardrobe-sale-closed64");
+        await SendAsync(stream, s, 0, 53, Packets.CeraWallet53(s.Selected == null ? 0 : CharStore.GetCera(s.Selected)), "wardrobe-sale-wallet53");
+        await ActivityFeedbackAsync(stream, s, "装扮预设橱窗扩展券已下架，整单未扣点券。");
+        return true;
+    }
+
+    // C1586 [U8 預設序號]：套用裝扮預設。回包格式未確認，只提示，不送猜測的 ACK。
+    private async Task RefuseWardrobePresetAsync(Stream stream, GameSession s, byte[] body)
+    {
+        _log.Write($"DIAG wardrobe-preset1586 char={s.Selected?.Id} body={Convert.ToHexString(body)}");
+        if (s.Selected != null) await ActivityFeedbackAsync(stream, s, "装扮预设 · 该功能尚未开放。");
+    }
+
     // 只在城鎮、持有該券且請求很短時記下未知請求的內容，用來找出開窗與切換預設的封包。
     private static bool HoldsWardrobeTicket(GameSession s, byte[] body) =>
         body.Length <= 64 && s.Phase == "Town" && s.Selected != null &&

@@ -43,6 +43,36 @@ public sealed partial class GameServer
         _=>null
     };
 
+    // C160 maps 4 to the inventory dialog even when the gift never reached
+    // placement. Code 2 closes the pending action, N488 explains the refusal.
+    private static bool GiftFull(string reason) => reason is
+        "Gift cannot fit in unlocked inventory slots" or "Pet inventory is full" or
+        "Pet artifact inventory is full" or "Pet food stack capacity exceeded" or
+        "Pet food inventory is full" or "Avatar inventory is full";
+
+    private static string GiftRefusal(string reason) => reason switch
+    {
+        "Character level does not meet this gift's requirement" => "角色等级不符合该礼盒的要求。",
+        "No gift definition for the item in this slot" => "该格的物品或礼盒已变化，请重新选择。",
+        "Client selected a reward outside this gift" or "Gift choices do not match the resource count" or
+        "Gift category or color is not in the resource" or "Invalid gift avatar option" or
+        "Incomplete gift selection" => "请在原礼盒内重新选择对应类别、物品和数量。",
+        "Gift batch count must be between one and one hundred" => "请一次开启 1 至 100 个礼盒。",
+        "当前职业或转职不符合这个装备选项的要求，礼盒已保留。" or
+        "当前职业无法使用所选装扮，请选择适用职业或款式。礼盒已保留。" or
+        "礼盒所在格已锁定。" or "礼盒数量不足。" or "材料数量不足。" or
+        "请为礼包中的每件装扮选择有效属性。" or "请回到普通城镇后再打开礼包。" or
+        GiftCatalog.LegacyAvatarExpired or GiftCatalog.LegacyDrawingExpired or
+        "本职业不能开启这个礼包，原盒已保留。" or "这份旧礼包缺少本版完整奖励资料，已保留原盒。" or
+        "请回到普通城镇后再打开装备礼盒。" or "请等待装备礼盒冷却完成。" or
+        "本次开盒请求已经处理。" or "活动未开放，已持有的礼盒保留。" => reason,
+        _ when reason.StartsWith(CharStore.ArenaBoxSkillPrefix,StringComparison.Ordinal) => reason,
+        _ when reason.StartsWith("该礼盒的",StringComparison.Ordinal) &&
+            reason.EndsWith("暂时无法完整核实，原礼盒已保留。",StringComparison.Ordinal) => reason,
+        _ when GiftFull(reason) => "对应物品栏没有足够的可用位置，请检查空位和道具锁。",
+        _ => "暂时无法核实该选项的奖励、属性或使用限制，礼盒已保留。"
+    };
+
     private async Task OpenGiftAsync(Stream stream, GameSession s, byte[] body, ushort opcode, bool chatCommand=false)
     {
         GiftCatalog.Plan plan;
@@ -138,7 +168,7 @@ public sealed partial class GameServer
             // A chat-synthesized open has no client request to answer;
             // the feedback text below is the reply, no unsolicited ack.
             if(!chatCommand)
-                await SendAsync(stream,s,1,opcode,Packets.CeraPackageFailed510(4),"gift-open-rejected");
+                await SendAsync(stream,s,1,opcode,Packets.CeraPackageFailed510(GiftFull(ex.Message)?(ushort)4:(ushort)2),"gift-open-rejected");
             if (ex.Message=="Gift cannot fit in unlocked inventory slots" && CurrentPlayer(s) &&
                 body.Length>=2 && CharStore.RaidEntryBox(previous.FirstOrDefault(
                     i=>i.Slot==BitConverter.ToUInt16(body,0)).ItemId))
@@ -189,7 +219,9 @@ public sealed partial class GameServer
                 await ActivityFeedbackAsync(stream,s,$"{timedGift} · 未扣礼盒。{why}");
             }
             else if(timedGift!=null)
-                await ActivityFeedbackAsync(stream,s,$"{timedGift} · 开盒失败，未扣礼盒。请在城镇查看可用栏位、道具锁和选择项后重试。");
+                await ActivityFeedbackAsync(stream,s,$"{timedGift} · 未扣礼盒。{GiftRefusal(ex.Message)}");
+            else if(CurrentPlayer(s))
+                await ActivityFeedbackAsync(stream,s,GiftRefusal(ex.Message));
             return;
         }
         var prior=s.Selected;
@@ -197,7 +229,7 @@ public sealed partial class GameServer
         if(updated==null)
         {
             if(!chatCommand)
-                await SendAsync(stream,s,1,opcode,Packets.CeraPackageFailed510(4),"gift-open-persist-failed");
+                await SendAsync(stream,s,1,opcode,Packets.CeraPackageFailed510(2),"gift-open-persist-failed");
             if(ModCatalog.Data.Gifts.ContainsKey(plan.Source) && plan.Rewards.Any(r=>r.Kind=="growth-medal"))
                 await ActivityFeedbackAsync(stream,s,"勋章未存入。请检查勋章栏空位，礼盒已保留。");
             else if(timedGift=="阿拉德探险记" && PassItems.MedalBox(plan.Source))
@@ -210,6 +242,8 @@ public sealed partial class GameServer
                 await ActivityFeedbackAsync(stream,s,plan.Source==490021625
                     ? "累积在线得好礼 · 守护珠未存入，礼盒已保留。请腾出勋章栏空间后重试。"
                     : $"{timedGift} · 奖励未保存，礼盒已保留，请重新打开。");
+            else if(CurrentPlayer(s))
+                await ActivityFeedbackAsync(stream,s,"奖励未保存，原礼盒已保留，请重新打开。");
             return;
         }
         if(FestivalTradeGoods.JoustBox(plan.Source) || SummerFruit.Box(plan.Source) || ElfRewards.Cooldown(plan.Source) || CharStore.TimedTicketBox(plan.Source) || CharStore.RaidEntryBox(plan.Source) || PalaceGifts.Cooldown.Contains(plan.Source))s.PotionReadyAt[checked(-(int)plan.Source)]=Environment.TickCount64+1000;
